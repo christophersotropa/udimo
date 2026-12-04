@@ -3,7 +3,13 @@ import {
   createDocumentStore,
   type ElementClassName,
 } from '../store/documentStore.ts'
-import { looksOf, stateSeconds } from './states.ts'
+import {
+  lookStartValue,
+  looksOf,
+  nodeInLook,
+  stateSeconds,
+  withLookProperty,
+} from './states.ts'
 import type { ElementStates, Props } from './types.ts'
 
 // One element of `className` with `props` and `states`.
@@ -66,5 +72,59 @@ describe('stateSeconds', () => {
   it('defaults to a quick change', () => {
     expect(stateSeconds(element('Frame', {}))).toBe(0.15)
     expect(stateSeconds(element('Frame', { seconds: 0.4 }))).toBe(0.4)
+  })
+})
+
+describe('withLookProperty', () => {
+  it('sets and removes a property, tidying away what’s left empty', () => {
+    const one = withLookProperty(undefined, 'hover', 'Rotation', 5)
+    expect(one).toEqual({ hover: { Rotation: 5 } })
+    const two = withLookProperty(one, 'pressed', 'BackgroundTransparency', 1)
+    expect(two).toEqual({
+      hover: { Rotation: 5 },
+      pressed: { BackgroundTransparency: 1 },
+    })
+    expect(
+      withLookProperty(two, 'pressed', 'BackgroundTransparency', undefined),
+    ).toEqual({ hover: { Rotation: 5 } })
+    expect(
+      withLookProperty(one, 'hover', 'Rotation', undefined),
+    ).toBeUndefined()
+  })
+
+  it('doesn’t change the states it was given', () => {
+    const states = { hover: { Rotation: 5 } }
+    withLookProperty(states, 'hover', 'Rotation', 9)
+    expect(states).toEqual({ hover: { Rotation: 5 } })
+  })
+})
+
+describe('lookStartValue', () => {
+  it('starts from what shows just before the look', () => {
+    const button = element(
+      'TextButton',
+      { hover: { Rotation: 5 } },
+      { Rotation: 1 },
+    )
+    expect(lookStartValue(button, 'hover', 'Rotation')).toBe(1)
+    expect(lookStartValue(button, 'pressed', 'Rotation')).toBe(5)
+    expect(lookStartValue(button, 'pressed', 'BackgroundTransparency')).toBe(0)
+  })
+})
+
+describe('nodeInLook', () => {
+  it('shows a look the way the script would', () => {
+    const button = element('TextButton', {
+      hover: { Rotation: 5 },
+      pressed: { BackgroundTransparency: 0.5 },
+    })
+    expect(nodeInLook(button, 'hover').props).toMatchObject({ Rotation: 5 })
+    expect(nodeInLook(button, 'pressed').props).toMatchObject({
+      Rotation: 5,
+      BackgroundTransparency: 0.5,
+    })
+    // No pressed look: pressed shows hover.
+    const hoverOnly = element('TextButton', { hover: { Rotation: 5 } })
+    expect(nodeInLook(hoverOnly, 'pressed').props.Rotation).toBe(5)
   })
 })

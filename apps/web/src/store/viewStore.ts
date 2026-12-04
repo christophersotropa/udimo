@@ -3,6 +3,7 @@ import { fitView, type Point, type View, zoomAt } from '../lib/viewport.ts'
 import { DEVICES, type DeviceId, type ScreenSize } from '../model/screen.ts'
 import type { GraphNodeId } from '../model/graph.ts'
 import type { Guide } from '../model/snap.ts'
+import type { LookName } from '../model/states.ts'
 import type { ModifierClass, NodeId } from '../model/types.ts'
 import type { ImportSummary } from '../import/summary.ts'
 import type { SaveStatus } from './autosave.ts'
@@ -105,6 +106,10 @@ export type ViewState = {
   modifierReveal: ModifierReveal | null
   // The latest "show this graph node" request (LogicEditor), or null.
   graphReveal: GraphReveal | null
+  // An element shown in its hover or pressed look on the canvas (picked in
+  // Properties' Hover and press section), or null for none. Only while
+  // that element is the one selected (see useShownNode).
+  statePreview: { id: NodeId; look: LookName } | null
   // What the last .rbxmx import did, shown in the Import dialog, or why it
   // failed (error); null when the dialog is closed.
   importReport: (ImportSummary & { error?: string }) | null
@@ -144,6 +149,7 @@ export type ViewState = {
   // export warning, say).
   revealGraphNode: (id: GraphNodeId) => void
   setCodePreview: (open: boolean) => void
+  setStatePreview: (preview: ViewState['statePreview']) => void
   // Kept between CODE_PREVIEW_WIDTH's min and max.
   setCodePreviewWidth: (width: number) => void
   setImportReport: (report: ViewState['importReport']) => void
@@ -195,6 +201,7 @@ export function createViewStore() {
       notice: null,
       modifierReveal: null,
       graphReveal: null,
+      statePreview: null,
       importReport: null,
 
       // Switching closes the right-click menu, which belongs to the other side.
@@ -229,6 +236,7 @@ export function createViewStore() {
       setTool: (tool) => set({ tool }),
       setSnapping: (snapping) => set({ snapping }),
       setCodePreview: (codePreview) => set({ codePreview }),
+      setStatePreview: (statePreview) => set({ statePreview }),
       setCodePreviewWidth: (width) =>
         set({
           codePreviewWidth: Math.round(

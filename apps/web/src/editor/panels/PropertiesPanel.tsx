@@ -53,6 +53,8 @@ import {
 } from './fields.tsx'
 import { CloseIcon } from './icons.tsx'
 import { ModifiersSection } from './ModifiersSection.tsx'
+import { StatesSection } from './StatesSection.tsx'
+import { looksOf } from '../../model/states.ts'
 import { Panel } from './Panel.tsx'
 import { PropertyFilter } from './propertyFilter.ts'
 
@@ -367,6 +369,7 @@ function NodeProperties({
       </Section>
 
       <ModifiersSection id={id} />
+      <StatesSection id={id} />
 
       {isTextClass(node.className) && (
         <Section title="Text">
@@ -558,6 +561,11 @@ function NodeProperties({
               onChange={(AutoButtonColor) => set({ AutoButtonColor })}
             />
           </Row>
+          {looksOf(node) && p.AutoButtonColor && (
+            <Hint>
+              Exported off: this button has its own hover and press looks.
+            </Hint>
+          )}
         </Section>
       )}
 

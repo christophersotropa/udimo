@@ -3,6 +3,7 @@ import { resolveProps } from '../../model/defaults.ts'
 import { visualBox } from '../../model/layout.ts'
 import { resolveModifier } from '../../model/modifiers.ts'
 import { pageLayoutAround, pagesOf, shownPageOf } from '../../model/pages.ts'
+import { nodeInLook } from '../../model/states.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { currentView, screenOf, useViewStore } from '../../store/viewStore.ts'
 import { ScreenLabel } from './ScreenLabel.tsx'
@@ -62,20 +63,29 @@ function SnapGuides() {
 }
 
 // The selected element's size in pixels ("248 × 270"), centred under it.
+// While one of its hover or press looks is previewed, it's the size in
+// that look, and says which look is showing ("280 × 72 · Pressed look").
 function SizeBadge() {
   const screen = useViewStore(screenOf)
+  const preview = useViewStore((state) => state.statePreview)
   const badge = useDocumentStore(
     useShallow((state) => {
       if (state.selection.length !== 1) return null
       const id = state.selection[0]
-      const node = state.document.nodes[id]
+      const stored = state.document.nodes[id]
+      const look = preview?.id === id ? preview.look : null
+      const node = stored && look ? nodeInLook(stored, look) : stored
       if (!node || !resolveProps(node).Visible) return null
       // As it appears, UIScale included (Roblox's AbsoluteSize).
-      const box = visualBox(state.document, id, screen)
+      const doc = look
+        ? { ...state.document, nodes: { ...state.document.nodes, [id]: node } }
+        : state.document
+      const box = visualBox(doc, id, screen)
+      const size = `${Math.round(box.width)} × ${Math.round(box.height)}`
       return {
         x: box.x + box.width / 2,
         y: box.y + box.height,
-        text: `${Math.round(box.width)} × ${Math.round(box.height)}`,
+        text: look ? `${size} · ${LOOK_NAMES[look]} look` : size,
       }
     }),
   )
@@ -86,6 +96,8 @@ function SizeBadge() {
     </ScreenLabel>
   )
 }
+
+const LOOK_NAMES = { hover: 'Hover', pressed: 'Pressed' }
 
 // How much room (in screen pixels) the page arrows need above an element.
 const PAGE_CONTROLS_ROOM = 24
