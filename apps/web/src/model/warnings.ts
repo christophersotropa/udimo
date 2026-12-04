@@ -6,6 +6,12 @@ import { PLACEHOLDER_IMAGE, resolveProps } from './defaults.ts'
 import { absoluteBox, contentArea } from './layout.ts'
 import { pagesOf } from './pages.ts'
 import { previewOf } from './previewImages.ts'
+import {
+  canTarget,
+  elementProblem,
+  GRAPH_NODE_KINDS,
+  type GraphNodeId,
+} from './graph.ts'
 import { DEVICES, type DeviceId, type ScreenSize } from './screen.ts'
 import type { NodeId, Props, UiDocument } from './types.ts'
 
@@ -17,6 +23,8 @@ export type Warning = {
   key: string
   // The element to select when the warning is clicked, if any.
   nodeId: NodeId | null
+  // Or a logic graph node to show (on the Logic side) when it's clicked.
+  graphNodeId?: GraphNodeId
   // 'warning': it will look or work wrong. 'info': worth knowing.
   level: 'warning' | 'info'
   // Where it is, the way a script reaches it: "Window.BuyButton" (the
@@ -280,6 +288,18 @@ function flexItemWarnings(doc: UiDocument, id: NodeId): Warning[] {
 // Siblings sharing a name: scripts find elements by name
 // (Window.BuyButton), so they can't tell those apart.
 function duplicateNameWarnings(doc: UiDocument): Warning[] {
+  // Elements the logic graph's script finds by name, with every element
+  // above them: a shared name anywhere along that path can make it find
+  // the wrong one, so those clashes are warnings, not just notes. (A
+  // rename is how two siblings usually end up with one name.)
+  const scriptPaths = new Set<NodeId>()
+  for (const node of Object.values(doc.logic?.nodes ?? {})) {
+    if (!canTarget(doc, node, node.element)) continue
+    for (let at: NodeId | null = node.element; at !== null;) {
+      scriptPaths.add(at)
+      at = doc.nodes[at].parentId
+    }
+  }
   const warnings: Warning[] = []
   for (const parentId of [doc.rootId, ...allElements(doc)]) {
     const byName = new Map<string, NodeId[]>()
@@ -289,16 +309,58 @@ function duplicateNameWarnings(doc: UiDocument): Warning[] {
     }
     for (const [name, ids] of byName) {
       if (ids.length < 2) continue
-      warnings.push({
-        key: `names:${parentId}:${name}`,
-        nodeId: ids[1],
-        level: 'info',
-        path: pathOf(doc, parentId),
-        message: `${ids.length} children called “${name}”; scripts can’t tell them apart`,
-      })
+      const used = ids.find((id) => scriptPaths.has(id))
+      warnings.push(
+        used
+          ? {
+              key: `names:${parentId}:${name}`,
+              nodeId: used,
+              level: 'warning',
+              path: pathOf(doc, parentId),
+              message: `${ids.length} children called “${name}”; the logic graph’s script may find the wrong one`,
+            }
+          : {
+              key: `names:${parentId}:${name}`,
+              nodeId: ids[1],
+              level: 'info',
+              path: pathOf(doc, parentId),
+              message: `${ids.length} children called “${name}”; scripts can’t tell them apart`,
+            },
+      )
     }
   }
   return warnings
+}
+
+// Logic graph nodes whose element is missing or unusable, so they're left
+// out of the script (see elementProblem in graph.ts). Listed top to bottom
+// as they sit on the graph. A click shows the graph node itself.
+function logicWarnings(doc: UiDocument): Warning[] {
+  const nodes = Object.values(doc.logic?.nodes ?? {}).sort(
+    (a, b) => a.at.y - b.at.y || a.at.x - b.at.x,
+  )
+  return nodes.flatMap((node): Warning[] => {
+    const problem = elementProblem(doc, node)
+    if (!problem) return []
+    const info = GRAPH_NODE_KINDS[node.kind]
+    const title = `“${info.title}” in the logic graph`
+    let message: string
+    if (problem === 'none') message = `${title} has no element yet`
+    else if (problem === 'deleted') {
+      message = `${title} uses an element that was deleted`
+    } else if (info.elements === 'buttons') {
+      message = `${title} needs a button (TextButton or ImageButton)`
+    } else message = `${title} can’t use the ScreenGui itself`
+    return [
+      {
+        key: `logic:${node.id}`,
+        nodeId: null,
+        graphNodeId: node.id,
+        level: 'warning',
+        message: `${message}; it’s left out of the script`,
+      },
+    ]
+  })
 }
 
 // ---------- All of them ----------
@@ -347,6 +409,7 @@ export function exportWarnings(
     ]),
     ...offScreenWarnings(doc),
     ...duplicateNameWarnings(doc),
+    ...logicWarnings(doc),
     ...topBarWarning(doc),
   ])
 }

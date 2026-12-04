@@ -520,4 +520,34 @@ describe('the logic graph', () => {
     s().deleteGraphItems([], ['gone'])
     expect(s().past).toHaveLength(steps)
   })
+
+  it('points a graph node at an element it can use, as one undo step', () => {
+    const { s, pressed, show } = setup()
+    const root = s().document.rootId
+    const frame = s().addNode(root, 'Frame')
+    const button = s().addNode(root, 'TextButton')
+    const steps = s().past.length
+    expect(s().setGraphNodeElement(show, frame)).toBe(true)
+    expect(s().document.logic!.nodes[show].element).toBe(frame)
+    expect(s().past).toHaveLength(steps + 1)
+    // The same element again saves no step.
+    expect(s().setGraphNodeElement(show, frame)).toBe(true)
+    expect(s().past).toHaveLength(steps + 1)
+    // "When pressed" takes a button, not a Frame or the ScreenGui.
+    expect(s().setGraphNodeElement(pressed, frame)).toBe(false)
+    expect(s().setGraphNodeElement(show, root)).toBe(false)
+    expect(s().setGraphNodeElement(pressed, button)).toBe(true)
+    s().undo()
+    expect(s().document.logic!.nodes[pressed].element).toBeNull()
+  })
+
+  it('keeps a reference to a deleted element, so undo brings it back', () => {
+    const { s, show } = setup()
+    const frame = s().addNode(s().document.rootId, 'Frame')
+    s().setGraphNodeElement(show, frame)
+    s().deleteNode(frame)
+    expect(s().document.logic!.nodes[show].element).toBe(frame)
+    s().undo()
+    expect(s().document.nodes[frame]).toBeDefined()
+  })
 })

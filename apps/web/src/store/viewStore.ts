@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { fitView, type Point, type View, zoomAt } from '../lib/viewport.ts'
 import { DEVICES, type DeviceId, type ScreenSize } from '../model/screen.ts'
+import type { GraphNodeId } from '../model/graph.ts'
 import type { Guide } from '../model/snap.ts'
 import type { ModifierClass, NodeId } from '../model/types.ts'
 import type { ImportSummary } from '../import/summary.ts'
@@ -52,6 +53,10 @@ export type ContextMenuState = {
 // time, so asking twice for the same one still counts as a new request.
 export type ModifierReveal = { id: NodeId; modifier: ModifierClass }
 
+// A request to show a logic graph node: the Logic side selects it and
+// pans to it. A new object each time, like ModifierReveal.
+export type GraphReveal = { id: GraphNodeId }
+
 // Editor view state: which device screen is shown, and how it's zoomed and
 // panned. Like the selection it's not part of the document, so it's never
 // undone, saved or exported. It's a separate store, so zooming doesn't
@@ -92,6 +97,8 @@ export type ViewState = {
   // The latest "show this modifier's fields" request (ModifiersSection
   // opens and scrolls to it), or null.
   modifierReveal: ModifierReveal | null
+  // The latest "show this graph node" request (LogicEditor), or null.
+  graphReveal: GraphReveal | null
   // What the last .rbxmx import did, shown in the Import dialog, or why it
   // failed (error); null when the dialog is closed.
   importReport: (ImportSummary & { error?: string }) | null
@@ -127,6 +134,9 @@ export type ViewState = {
   // Asks Properties to open a modifier's fields, unfolding the Modifiers
   // section first if you had folded it shut.
   revealModifier: (id: NodeId, modifier: ModifierClass) => void
+  // Switches to the Logic side and asks it to show a graph node (from an
+  // export warning, say).
+  revealGraphNode: (id: GraphNodeId) => void
   setImportReport: (report: ViewState['importReport']) => void
 }
 
@@ -165,6 +175,7 @@ export function createViewStore() {
     panelDrag: null,
     notice: null,
     modifierReveal: null,
+    graphReveal: null,
     importReport: null,
 
     // Switching closes the right-click menu, which belongs to the other side.
@@ -233,6 +244,9 @@ export function createViewStore() {
         // The section title Section folds by (ModifiersSection).
         closedSections: get().closedSections.filter((t) => t !== 'Modifiers'),
       }),
+
+    revealGraphNode: (id) =>
+      set({ mode: 'logic', contextMenu: null, graphReveal: { id } }),
 
     setImportReport: (importReport) => set({ importReport }),
 

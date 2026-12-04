@@ -5,6 +5,7 @@ import { createId } from '../lib/ids.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import {
   canConnect,
+  canTarget,
   type GraphNodeId,
   type GraphNodeKind,
   type WireId,
@@ -106,6 +107,10 @@ export type DocumentState = {
   connectGraphNodes: (from: GraphNodeId, to: GraphNodeId) => boolean
   // Deletes graph nodes (with every wire touching them) and wires.
   deleteGraphItems: (nodeIds: GraphNodeId[], wireIds: WireId[]) => void
+  // Points a graph node at an element (its element reference). Returns
+  // false (and changes nothing) if the node can't use that element (see
+  // canTarget in model/graph.ts).
+  setGraphNodeElement: (id: GraphNodeId, element: NodeId) => boolean
 }
 
 // How many undo steps to keep. Old versions share every unchanged node with
@@ -459,6 +464,18 @@ export function createDocumentStore(
             // An empty graph goes away, so the file doesn't keep an empty one.
             if (Object.keys(logic.nodes).length === 0) delete doc.logic
           })
+        },
+
+        setGraphNodeElement: (id, element) => {
+          const { document } = get()
+          const node = document.logic?.nodes[id]
+          if (!node || !canTarget(document, node, element)) return false
+          // Already that element: no undo step.
+          if (node.element === element) return true
+          change((doc) => {
+            doc.logic!.nodes[id].element = element
+          })
+          return true
         },
       }
     }),

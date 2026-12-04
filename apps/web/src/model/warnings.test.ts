@@ -283,6 +283,78 @@ describe('exportWarnings', () => {
         '2 children called “Frame”; scripts can’t tell them apart',
       ])
     })
+
+    it('warns when the logic graph uses one of them', () => {
+      const { store, root, id } = setup('Frame')
+      store.getState().addNode(root, 'Frame', {
+        Position: { xs: 0, xo: 300, ys: 0, yo: 100 },
+      })
+      const show = store.getState().addGraphNode('Show', { x: 0, y: 0 })
+      store.getState().setGraphNodeElement(show, id)
+      const [warning] = exportWarnings(store.getState().document)
+      expect(warning).toMatchObject({
+        level: 'warning',
+        nodeId: id,
+        message:
+          '2 children called “Frame”; the logic graph’s script may find the wrong one',
+      })
+    })
+  })
+
+  describe('the logic graph', () => {
+    it('lists graph nodes left out of the script, linked to the node', () => {
+      const { store, id } = setup('Frame')
+      const { addGraphNode, setGraphNodeElement, deleteNode } = store.getState()
+      const empty = addGraphNode('Show', { x: 0, y: 0 })
+      const gone = addGraphNode('Hide', { x: 0, y: 100 })
+      setGraphNodeElement(gone, id)
+      // Something stays, so the screen isn't empty (that has its own note).
+      store.getState().addNode(store.getState().document.rootId, 'TextLabel', {
+        Position: { xs: 0, xo: 100, ys: 0, yo: 300 },
+      })
+      deleteNode(id)
+      const warnings = exportWarnings(store.getState().document)
+      expect(warnings.filter((w) => w.graphNodeId)).toEqual([
+        {
+          key: `logic:${empty}`,
+          nodeId: null,
+          graphNodeId: empty,
+          level: 'warning',
+          message:
+            '“Show” in the logic graph has no element yet; it’s left out of the script',
+        },
+        {
+          key: `logic:${gone}`,
+          nodeId: null,
+          graphNodeId: gone,
+          level: 'warning',
+          message:
+            '“Hide” in the logic graph uses an element that was deleted; it’s left out of the script',
+        },
+      ])
+    })
+
+    it('says when an event needs a button', () => {
+      const { store, id } = setup('Frame')
+      const doc = store.getState().document
+      const warnings = exportWarnings({
+        ...doc,
+        logic: {
+          nodes: {
+            g1: {
+              id: 'g1',
+              kind: 'Activated',
+              at: { x: 0, y: 0 },
+              element: id,
+            },
+          },
+          wires: [],
+        },
+      })
+      expect(messages(warnings)).toEqual([
+        '“When pressed” in the logic graph needs a button (TextButton or ImageButton); it’s left out of the script',
+      ])
+    })
   })
 })
 

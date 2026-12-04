@@ -12,6 +12,9 @@ import type { NodeId, UiDocument } from './types.ts'
 // chain reads left to right in the order things happen. Each graph node's
 // settings (which element, for now) live inside it, not on wires.
 //
+// A graph node refers to its element by id (an element reference), so it
+// follows the element through renames and moves.
+//
 // The graph is one way: Udimo turns it into code, never code back into a
 // graph (a script can hold any Luau). It's saved in the project file, so
 // it round-trips there.
@@ -125,19 +128,75 @@ export function chainFrom(
   return chain
 }
 
-// True if `node` can point at element `id`: it exists, isn't the
-// ScreenGui itself, and is a button if the node needs one.
+// True if a graph node of `kind` can point at element `id`: it exists,
+// isn't the ScreenGui itself, and is a button if the kind needs one.
+export function kindFits(
+  doc: UiDocument,
+  kind: GraphNodeKind,
+  id: NodeId | null,
+): id is NodeId {
+  const element = id === null ? undefined : doc.nodes[id]
+  if (!element || element.parentId === null) return false
+  if (GRAPH_NODE_KINDS[kind].elements === 'any') return true
+  return (
+    element.className === 'TextButton' || element.className === 'ImageButton'
+  )
+}
+
+// True if `node` can point at element `id` (see kindFits).
 export function canTarget(
   doc: UiDocument,
   node: GraphNode,
   id: NodeId | null,
 ): id is NodeId {
-  const element = id === null ? undefined : doc.nodes[id]
-  if (!element || element.parentId === null) return false
-  if (GRAPH_NODE_KINDS[node.kind].elements === 'any') return true
-  return (
-    element.className === 'TextButton' || element.className === 'ImageButton'
-  )
+  return kindFits(doc, node.kind, id)
+}
+
+// Why a graph node is left out of the script, or null if its element is
+// fine:
+// - 'none': no element picked yet.
+// - 'deleted': the element it pointed at is gone (deleted, or cut). The id
+//   stays, so undoing the delete brings the reference back with it.
+// - 'unsuitable': the element is there but the node can't use it (an
+//   event that needs a button, from a hand-edited file).
+// Renaming or moving an element is fine: a graph node keeps its element's
+// id, not its name, and the script finds it by name at export.
+export type ElementProblem = 'none' | 'deleted' | 'unsuitable'
+
+export function elementProblem(
+  doc: UiDocument,
+  node: GraphNode,
+): ElementProblem | null {
+  if (node.element === null) return 'none'
+  if (!doc.nodes[node.element]) return 'deleted'
+  return canTarget(doc, node, node.element) ? null : 'unsuitable'
+}
+
+// The elements a graph node of `kind` can point at, in Explorer order (top
+// to bottom), keeping those whose name or class matches every word of
+// `query`. For the element picker on a graph node.
+export function elementChoices(
+  doc: UiDocument,
+  kind: GraphNodeKind,
+  query = '',
+): NodeId[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const found: NodeId[] = []
+  const visit = (id: NodeId) => {
+    for (const childId of doc.nodes[id].children) {
+      const { name, className } = doc.nodes[childId]
+      const text = `${name} ${className}`.toLowerCase()
+      if (
+        kindFits(doc, kind, childId) &&
+        words.every((word) => text.includes(word))
+      ) {
+        found.push(childId)
+      }
+      visit(childId)
+    }
+  }
+  visit(doc.rootId)
+  return found
 }
 
 // True if a wire may run from `from` to `to`: both exist, `to` is an
@@ -156,18 +215,37 @@ export function canConnect(
   return !chainFrom(graph, to).some((node) => node.id === from)
 }
 
+// Graph nodes whose element was in `before` but is gone in `after` (it
+// was deleted or cut in between), so the editor can say so at once.
+export function lostReferences(
+  before: UiDocument,
+  after: UiDocument,
+): GraphNode[] {
+  return Object.values(after.logic?.nodes ?? {}).filter(
+    (node) =>
+      node.element !== null &&
+      !after.nodes[node.element] &&
+      Boolean(before.nodes[node.element]) &&
+      before.logic?.nodes[node.id]?.element === node.element,
+  )
+}
+
 // The node kinds the "Add node" menu lists for a search, events first,
 // matching the title, the hint or the kind's own name. `actionsOnly` when
-// the new node will be wired after another (only actions can be).
+// the new node will be wired after another (only actions can be). `keep`
+// narrows the list further, e.g. to the kinds that fit an element dropped
+// from the Explorer.
 export function searchGraphKinds(
   query: string,
   actionsOnly = false,
+  keep: (kind: GraphNodeKind) => boolean = () => true,
 ): GraphNodeKind[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return (Object.keys(GRAPH_NODE_KINDS) as GraphNodeKind[])
     .filter((kind) => {
       const info = GRAPH_NODE_KINDS[kind]
       if (actionsOnly && info.role !== 'action') return false
+      if (!keep(kind)) return false
       const text = `${info.title} ${info.hint} ${kind}`.toLowerCase()
       return words.every((word) => text.includes(word))
     })

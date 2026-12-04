@@ -1,83 +1,48 @@
-import {
-  type KeyboardEvent,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type KeyboardEvent, useMemo, useState } from 'react'
 import {
   GRAPH_NODE_KINDS,
   type GraphNodeKind,
   searchGraphKinds,
 } from '../../model/graph.ts'
+import { menuKeys, useFloatingMenu } from './useFloatingMenu.ts'
 
 // The "Add node" menu: a search box, then every kind of graph node,
 // events first, each with a one-line hint. It opens where you right-click
 // the graph (or where you let go of a wire you dragged into empty space,
 // when it lists only actions, since only actions can follow). Arrow keys
 // move the highlight and Enter adds, like the Insert Object menu.
+// Dropping an element from the Explorer onto empty graph opens it too,
+// listing only the kinds that can use that element (`fits`), and the new
+// node gets it (`note` says which).
 export function AddNodeMenu({
   x,
   y,
   actionsOnly,
+  fits,
+  note,
   onPick,
   onClose,
 }: {
   x: number // where it opens, in page pixels
   y: number
   actionsOnly: boolean
+  fits?: (kind: GraphNodeKind) => boolean
+  note?: string
   onPick: (kind: GraphNodeKind) => void
   onClose: () => void
 }) {
-  const boxRef = useRef<HTMLDivElement>(null)
+  const { boxRef, position } = useFloatingMenu(x, y, onClose)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
   const kinds = useMemo(
-    () => searchGraphKinds(query, actionsOnly),
-    [query, actionsOnly],
+    () => searchGraphKinds(query, actionsOnly, fits),
+    [query, actionsOnly, fits],
   )
-  // At the pointer, moved in if it would stick out of the window (worked
-  // out once it's drawn and measured, like the right-click menu).
-  const [position, setPosition] = useState({ left: x, top: y })
-  useLayoutEffect(() => {
-    const box = boxRef.current?.getBoundingClientRect()
-    if (!box) return
-    setPosition({
-      left: Math.max(8, Math.min(x, window.innerWidth - box.width - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - box.height - 8)),
-    })
-  }, [x, y])
-
-  // Close on a click outside, Escape, or the window changing.
-  useEffect(() => {
-    function onPointerDown(event: PointerEvent) {
-      if (!boxRef.current?.contains(event.target as Node)) onClose()
-    }
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('resize', onClose)
-    window.addEventListener('blur', onClose)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('resize', onClose)
-      window.removeEventListener('blur', onClose)
-    }
-  }, [onClose])
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      setHighlight((i) => (i + step + kinds.length) % Math.max(1, kinds.length))
-    } else if (event.key === 'Enter' && kinds[highlight]) {
-      event.preventDefault()
-      onPick(kinds[highlight])
-    }
+    menuKeys(event, kinds.length, setHighlight, () => {
+      if (kinds[highlight]) onPick(kinds[highlight])
+    })
   }
 
   return (
@@ -148,8 +113,10 @@ export function AddNodeMenu({
         })}
       </div>
       <p className="flex justify-between border-t border-line px-3 pt-1.5 pb-1 text-note text-muted">
-        <span>{actionsOnly ? 'Wired after the node' : 'Added here'}</span>
-        <span>↵ add</span>
+        <span className="truncate">
+          {note ?? (actionsOnly ? 'Wired after the node' : 'Added here')}
+        </span>
+        <span className="shrink-0 pl-2">↵ add</span>
       </p>
     </div>
   )

@@ -126,4 +126,14 @@ describe('editor mode', () => {
     expect(view.getState().mode).toBe('logic')
     expect(view.getState().contextMenu).toBeNull()
   })
+
+  it('opens Logic to show a graph node, a new request each time', () => {
+    const view = createViewStore()
+    view.getState().revealGraphNode('g1')
+    const first = view.getState().graphReveal
+    expect(view.getState().mode).toBe('logic')
+    expect(first).toEqual({ id: 'g1' })
+    view.getState().revealGraphNode('g1')
+    expect(view.getState().graphReveal).not.toBe(first)
+  })
 })

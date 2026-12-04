@@ -169,3 +169,6 @@ vite.config.ts.timestamp-*
 **/.impeccable/audit/
 **/.impeccable/config.local.json
 **/.impeccable/hook.cache.json
+
+# Understand-Anything knowledge graph output (generated, not committed)
+.ua/
