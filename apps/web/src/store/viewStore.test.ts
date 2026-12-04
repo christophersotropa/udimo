@@ -136,4 +136,24 @@ describe('editor mode', () => {
     view.getState().revealGraphNode('g1')
     expect(view.getState().graphReveal).not.toBe(first)
   })
+
+  it('closes the code preview whenever Logic is opened', () => {
+    const view = createViewStore()
+    view.getState().setMode('logic')
+    view.getState().setCodePreview(true)
+    // Staying on Logic keeps it.
+    view.getState().setMode('logic')
+    expect(view.getState().codePreview).toBe(true)
+    view.getState().setMode('design')
+    view.getState().setMode('logic')
+    expect(view.getState().codePreview).toBe(false)
+  })
+
+  it('keeps the code preview’s width within its limits', () => {
+    const view = createViewStore()
+    view.getState().setCodePreviewWidth(10)
+    expect(view.getState().codePreviewWidth).toBe(260)
+    view.getState().setCodePreviewWidth(5000)
+    expect(view.getState().codePreviewWidth).toBe(720)
+  })
 })

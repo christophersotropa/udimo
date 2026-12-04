@@ -1,4 +1,3 @@
-import { type PointerEvent, useRef, useState } from 'react'
 import {
   DEFAULT_PANEL_LAYOUT,
   draggedWidth,
@@ -9,7 +8,7 @@ import {
   type Side,
 } from '../../store/panelLayout.ts'
 import { useViewStore } from '../../store/viewStore.ts'
-import { blockTextSelection } from '../ui/blockTextSelection.ts'
+import { useStripDrag } from './useStripDrag.ts'
 
 // The draggable edges of the docked panels:
 //   PanelResizer: a side's inner edge (next to the canvas), for its width.
@@ -20,41 +19,8 @@ import { blockTextSelection } from '../ui/blockTextSelection.ts'
 // a mouse. role="separator" is how screen readers know it's a draggable
 // divider; aria-valuenow tells them where it is.
 
-// Pointer handling shared by both: press, move (with the pointer captured,
-// so the drag keeps going when the pointer runs ahead of the thin strip),
-// let go.
-function useStripDrag<T>(
-  begin: (event: PointerEvent<HTMLElement>) => T,
-  move: (start: T, event: PointerEvent<HTMLElement>) => void,
-) {
-  const start = useRef<{ value: T; unblock: () => void } | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const stop = () => {
-    start.current?.unblock()
-    start.current = null
-    setDragging(false)
-  }
-  return {
-    dragging,
-    handlers: {
-      onPointerDown: (event: PointerEvent<HTMLElement>) => {
-        if (event.button !== 0) return
-        event.preventDefault()
-        event.currentTarget.setPointerCapture(event.pointerId)
-        start.current = { value: begin(event), unblock: blockTextSelection() }
-        setDragging(true)
-      },
-      onPointerMove: (event: PointerEvent<HTMLElement>) => {
-        if (start.current) move(start.current.value, event)
-      },
-      onPointerUp: stop,
-      onLostPointerCapture: stop,
-    },
-  }
-}
-
 // The visible line: shows on hover, while dragging, and on keyboard focus.
-function StripLine({
+export function StripLine({
   dragging,
   vertical,
 }: {

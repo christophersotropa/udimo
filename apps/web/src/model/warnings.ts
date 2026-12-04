@@ -8,9 +8,11 @@ import { pagesOf } from './pages.ts'
 import { previewOf } from './previewImages.ts'
 import {
   canTarget,
+  elementNeed,
   elementProblem,
   GRAPH_NODE_KINDS,
   type GraphNodeId,
+  settingsProblem,
 } from './graph.ts'
 import { DEVICES, type DeviceId, type ScreenSize } from './screen.ts'
 import type { NodeId, Props, UiDocument } from './types.ts'
@@ -341,16 +343,16 @@ function logicWarnings(doc: UiDocument): Warning[] {
   )
   return nodes.flatMap((node): Warning[] => {
     const problem = elementProblem(doc, node)
-    if (!problem) return []
-    const info = GRAPH_NODE_KINDS[node.kind]
-    const title = `“${info.title}” in the logic graph`
+    const settings = settingsProblem(doc, node)
+    if (!problem && !settings) return []
+    const title = `“${GRAPH_NODE_KINDS[node.kind].title}” in the logic graph`
     let message: string
     if (problem === 'none') message = `${title} has no element yet`
     else if (problem === 'deleted') {
       message = `${title} uses an element that was deleted`
-    } else if (info.elements === 'buttons') {
-      message = `${title} needs a button (TextButton or ImageButton)`
-    } else message = `${title} can’t use the ScreenGui itself`
+    } else if (problem === 'unsuitable') {
+      message = `${title} needs ${elementNeed(node.kind)}`
+    } else message = `${title}: ${settings}`
     return [
       {
         key: `logic:${node.id}`,

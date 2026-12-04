@@ -74,8 +74,12 @@ export type ViewState = {
   guides: Guide[]
   // Snap to the parent and siblings while dragging (the status bar toggle).
   snapping: boolean
-  // The code preview beside the logic graph is showing (LogicEditor).
+  // The code preview beside the logic graph is showing (LogicEditor). It
+  // starts closed each time you switch to Logic, so the graph gets the
+  // room first.
   codePreview: boolean
+  // Its width in pixels (dragging its left edge changes it).
+  codePreviewWidth: number
   // The export dialog is open (from the Export button, File menu or ⌘E).
   exportOpen: boolean
   // The text element whose text is being edited on the canvas, else null.
@@ -140,6 +144,8 @@ export type ViewState = {
   // export warning, say).
   revealGraphNode: (id: GraphNodeId) => void
   setCodePreview: (open: boolean) => void
+  // Kept between CODE_PREVIEW_WIDTH's min and max.
+  setCodePreviewWidth: (width: number) => void
   setImportReport: (report: ViewState['importReport']) => void
 }
 
@@ -155,112 +161,141 @@ export function currentView(
   return state.custom ?? fitView(state.area, screenOf(state))
 }
 
+// The code preview's width: where it starts, and how narrow or wide a
+// drag can make it.
+export const CODE_PREVIEW_WIDTH = { default: 360, min: 260, max: 720 }
+
 // How long a status bar notice stays, in ms.
 const NOTICE_MS = 5000
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
 export function createViewStore() {
-  return create<ViewState>()((set, get) => ({
-    mode: 'design',
-    device: 'pc',
-    area: { width: 0, height: 0 },
-    custom: null,
-    guides: [],
-    snapping: true,
-    codePreview: true,
-    exportOpen: false,
-    closedSections: [],
-    editingTextId: null,
-    tool: 'select',
-    saveStatus: 'saved',
-    contextMenu: null,
-    renamingId: null,
-    panels: DEFAULT_PANEL_LAYOUT,
-    panelDrag: null,
-    notice: null,
-    modifierReveal: null,
-    graphReveal: null,
-    importReport: null,
+  return create<ViewState>()((set, get) => {
+    // Switching to Logic (from Design) closes the code preview.
+    const closedPreview = (mode: EditorMode) =>
+      mode === 'logic' && get().mode !== 'logic' ? { codePreview: false } : {}
+    return {
+      mode: 'design',
+      device: 'pc',
+      area: { width: 0, height: 0 },
+      custom: null,
+      guides: [],
+      snapping: true,
+      codePreview: false,
+      codePreviewWidth: CODE_PREVIEW_WIDTH.default,
+      exportOpen: false,
+      closedSections: [],
+      editingTextId: null,
+      tool: 'select',
+      saveStatus: 'saved',
+      contextMenu: null,
+      renamingId: null,
+      panels: DEFAULT_PANEL_LAYOUT,
+      panelDrag: null,
+      notice: null,
+      modifierReveal: null,
+      graphReveal: null,
+      importReport: null,
 
-    // Switching closes the right-click menu, which belongs to the other side.
-    setMode: (mode) => set({ mode, contextMenu: null }),
-    // A new device starts fitted, since the old zoom may not suit it.
-    setDevice: (device) => set({ device, custom: null }),
-    setArea: (area) => set({ area }),
-    fit: () => set({ custom: null }),
+      // Switching closes the right-click menu, which belongs to the other side.
+      setMode: (mode) =>
+        set({ mode, contextMenu: null, ...closedPreview(mode) }),
+      // A new device starts fitted, since the old zoom may not suit it.
+      setDevice: (device) => set({ device, custom: null }),
+      setArea: (area) => set({ area }),
+      fit: () => set({ custom: null }),
 
-    zoomBy: (factor, point) => {
-      const state = get()
-      const view = currentView(state)
-      const at = point ?? { x: state.area.width / 2, y: state.area.height / 2 }
-      set({ custom: zoomAt(view, at, view.zoom * factor) })
-    },
+      zoomBy: (factor, point) => {
+        const state = get()
+        const view = currentView(state)
+        const at = point ?? {
+          x: state.area.width / 2,
+          y: state.area.height / 2,
+        }
+        set({ custom: zoomAt(view, at, view.zoom * factor) })
+      },
 
-    zoomTo: (zoom) => {
-      const state = get()
-      const center = { x: state.area.width / 2, y: state.area.height / 2 }
-      set({ custom: zoomAt(currentView(state), center, zoom) })
-    },
+      zoomTo: (zoom) => {
+        const state = get()
+        const center = { x: state.area.width / 2, y: state.area.height / 2 }
+        set({ custom: zoomAt(currentView(state), center, zoom) })
+      },
 
-    panBy: (dx, dy) => {
-      const view = currentView(get())
-      set({ custom: { ...view, x: view.x + dx, y: view.y + dy } })
-    },
+      panBy: (dx, dy) => {
+        const view = currentView(get())
+        set({ custom: { ...view, x: view.x + dx, y: view.y + dy } })
+      },
 
-    setTool: (tool) => set({ tool }),
-    setSnapping: (snapping) => set({ snapping }),
-    setCodePreview: (codePreview) => set({ codePreview }),
-    setExportOpen: (exportOpen) => set({ exportOpen }),
-    setEditingTextId: (editingTextId) => set({ editingTextId }),
-    toggleSection: (title) =>
-      set({
-        closedSections: get().closedSections.includes(title)
-          ? get().closedSections.filter((t) => t !== title)
-          : [...get().closedSections, title],
-      }),
-    setSaveStatus: (saveStatus) => set({ saveStatus }),
-    openContextMenu: (contextMenu) => set({ contextMenu }),
-    closeContextMenu: () => set({ contextMenu: null }),
-    setRenamingId: (renamingId) => set({ renamingId }),
+      setTool: (tool) => set({ tool }),
+      setSnapping: (snapping) => set({ snapping }),
+      setCodePreview: (codePreview) => set({ codePreview }),
+      setCodePreviewWidth: (width) =>
+        set({
+          codePreviewWidth: Math.round(
+            Math.min(
+              CODE_PREVIEW_WIDTH.max,
+              Math.max(CODE_PREVIEW_WIDTH.min, width),
+            ),
+          ),
+        }),
+      setExportOpen: (exportOpen) => set({ exportOpen }),
+      setEditingTextId: (editingTextId) => set({ editingTextId }),
+      toggleSection: (title) =>
+        set({
+          closedSections: get().closedSections.includes(title)
+            ? get().closedSections.filter((t) => t !== title)
+            : [...get().closedSections, title],
+        }),
+      setSaveStatus: (saveStatus) => set({ saveStatus }),
+      openContextMenu: (contextMenu) => set({ contextMenu }),
+      closeContextMenu: () => set({ contextMenu: null }),
+      setRenamingId: (renamingId) => set({ renamingId }),
 
-    setSideWidth: (side, width) => {
-      const panels = get().panels
-      const clamped = clampPanelWidth(width)
-      if (panels.widths[side] === clamped) return // nothing to redraw
-      set({
-        panels: { ...panels, widths: { ...panels.widths, [side]: clamped } },
-      })
-    },
-    setPanelSplit: (split) =>
-      set({ panels: { ...get().panels, split: clampSplit(split) } }),
-    dockPanel: (id, spot) => set({ panels: movePanel(get().panels, id, spot) }),
-    swapPanels: () => set({ panels: mirrored(get().panels) }),
-    resetPanels: () => set({ panels: DEFAULT_PANEL_LAYOUT }),
-    setPanelDrag: (panelDrag) => set({ panelDrag }),
-    showNotice: (text) => {
-      set({ notice: text })
-      clearTimeout(noticeTimer)
-      noticeTimer = setTimeout(() => set({ notice: null }), NOTICE_MS)
-    },
+      setSideWidth: (side, width) => {
+        const panels = get().panels
+        const clamped = clampPanelWidth(width)
+        if (panels.widths[side] === clamped) return // nothing to redraw
+        set({
+          panels: { ...panels, widths: { ...panels.widths, [side]: clamped } },
+        })
+      },
+      setPanelSplit: (split) =>
+        set({ panels: { ...get().panels, split: clampSplit(split) } }),
+      dockPanel: (id, spot) =>
+        set({ panels: movePanel(get().panels, id, spot) }),
+      swapPanels: () => set({ panels: mirrored(get().panels) }),
+      resetPanels: () => set({ panels: DEFAULT_PANEL_LAYOUT }),
+      setPanelDrag: (panelDrag) => set({ panelDrag }),
+      showNotice: (text) => {
+        set({ notice: text })
+        clearTimeout(noticeTimer)
+        noticeTimer = setTimeout(() => set({ notice: null }), NOTICE_MS)
+      },
 
-    revealModifier: (id, modifier) =>
-      set({
-        modifierReveal: { id, modifier },
-        // The section title Section folds by (ModifiersSection).
-        closedSections: get().closedSections.filter((t) => t !== 'Modifiers'),
-      }),
+      revealModifier: (id, modifier) =>
+        set({
+          modifierReveal: { id, modifier },
+          // The section title Section folds by (ModifiersSection).
+          closedSections: get().closedSections.filter((t) => t !== 'Modifiers'),
+        }),
 
-    revealGraphNode: (id) =>
-      set({ mode: 'logic', contextMenu: null, graphReveal: { id } }),
+      revealGraphNode: (id) =>
+        set({
+          mode: 'logic',
+          contextMenu: null,
+          graphReveal: { id },
+          ...closedPreview('logic'),
+        }),
 
-    setImportReport: (importReport) => set({ importReport }),
+      setImportReport: (importReport) => set({ importReport }),
 
-    setGuides: (guides) => {
-      // Skip the update (and the redraw) when there were none and still are.
-      if (guides.length === 0 && get().guides.length === 0) return
-      set({ guides })
-    },
-  }))
+      setGuides: (guides) => {
+        // Skip the update (and the redraw) when there were none and still are.
+        if (guides.length === 0 && get().guides.length === 0) return
+        set({ guides })
+      },
+    }
+  })
 }
 
 // The one view store the editor uses.

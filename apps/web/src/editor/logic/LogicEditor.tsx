@@ -26,12 +26,14 @@ import {
 } from 'react'
 import {
   canConnect,
+  elementNeed,
   elementProblem,
   GRAPH_NODE_KINDS,
   type GraphNodeId,
   type GraphNodeKind,
   kindFits,
   type LogicGraph,
+  settingsProblem,
 } from '../../model/graph.ts'
 import type { NodeId, UiDocument } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
@@ -500,18 +502,15 @@ function dropPreview(
     hit?.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? null
   const graphNode = nodeId ? doc.logic?.nodes[nodeId] : undefined
   if (graphNode) {
-    const { title, elements } = GRAPH_NODE_KINDS[graphNode.kind]
+    const { title } = GRAPH_NODE_KINDS[graphNode.kind]
     if (kindFits(doc, graphNode.kind, drag.id)) {
       return { node: graphNode.id, ok: true, label: `Use on “${title}”` }
     }
-    return {
-      node: graphNode.id,
-      ok: false,
-      label:
-        elements === 'buttons'
-          ? `“${title}” needs a button`
-          : `“${title}” can’t use the ScreenGui`,
-    }
+    const label =
+      GRAPH_NODE_KINDS[graphNode.kind].elements === 'none'
+        ? `“${title}” doesn’t use an element`
+        : `“${title}” needs ${elementNeed(graphNode.kind).replace(/ \(.*\)$/, '')}`
+    return { node: graphNode.id, ok: false, label }
   }
   const fitsSome = (Object.keys(GRAPH_NODE_KINDS) as GraphNodeKind[]).some(
     (kind) => kindFits(doc, kind, drag.id),
@@ -536,17 +535,21 @@ function toFlowNodes(
       ? { name: found.name, className: found.className }
       : null
     const problem = elementProblem(doc, graphNode)
+    const badSettings = settingsProblem(doc, graphNode)
     const sameData =
       old &&
       old.data.graphNode === graphNode &&
       old.data.element?.name === element?.name &&
       old.data.element?.className === element?.className &&
-      old.data.problem === problem
+      old.data.problem === problem &&
+      old.data.settingsProblem === badSettings
     return {
       id: graphNode.id,
       type: 'graph',
       position: graphNode.at,
-      data: sameData ? old.data : { graphNode, element, problem },
+      data: sameData
+        ? old.data
+        : { graphNode, element, problem, settingsProblem: badSettings },
       selected: old?.selected ?? false,
       dragging: old?.dragging,
       measured: old?.measured,

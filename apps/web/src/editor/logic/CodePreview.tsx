@@ -7,8 +7,10 @@ import {
 import { highlightLuau, type TokenKind } from '../../lib/luauHighlight.ts'
 import { GRAPH_NODE_KINDS, type GraphNodeId } from '../../model/graph.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
-import { useViewStore } from '../../store/viewStore.ts'
+import { CODE_PREVIEW_WIDTH, useViewStore } from '../../store/viewStore.ts'
 import { CheckIcon, CloseIcon, CopyIcon } from '../panels/icons.tsx'
+import { StripLine } from '../panels/PanelResizer.tsx'
+import { useStripDrag } from '../panels/useStripDrag.ts'
 import { IconButton } from '../ui/Button.tsx'
 
 // The code preview beside the logic graph: the LocalScript the graph
@@ -74,11 +76,15 @@ export const CodePreview = memo(function CodePreview({
     }
   }
 
+  const width = useViewStore((state) => state.codePreviewWidth)
+
   return (
     <aside
       aria-label="Code preview"
-      className="flex min-h-0 w-[360px] flex-col border-l border-line bg-panel"
+      className="relative flex min-h-0 flex-col border-l border-line bg-panel"
+      style={{ width }}
     >
+      <CodeResizer width={width} />
       <div className="flex h-9 shrink-0 items-center gap-2 pr-1.5 pl-3">
         <h2 className="text-body font-semibold text-ink">Code</h2>
         <span className="flex-1 truncate font-mono text-note text-muted">
@@ -155,3 +161,40 @@ export const CodePreview = memo(function CodePreview({
     </aside>
   )
 })
+
+// The preview's left edge: drag it (or focus it and use the arrow keys) to
+// make the preview wider or narrower, like the side panels' edges.
+// Double-click puts it back. Dragging left makes it wider.
+function CodeResizer({ width }: { width: number }) {
+  const { setCodePreviewWidth } = useViewStore.getState()
+  const { dragging, handlers } = useStripDrag(
+    (event) => ({ x: event.clientX, width }),
+    (start, event) =>
+      setCodePreviewWidth(start.width - (event.clientX - start.x)),
+  )
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the code preview"
+      aria-valuenow={width}
+      aria-valuemin={CODE_PREVIEW_WIDTH.min}
+      aria-valuemax={CODE_PREVIEW_WIDTH.max}
+      tabIndex={0}
+      title="Drag to resize · double-click to reset"
+      {...handlers}
+      onDoubleClick={() => setCodePreviewWidth(CODE_PREVIEW_WIDTH.default)}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 40 : 10
+        const dx = { ArrowLeft: step, ArrowRight: -step }[event.key]
+        if (dx === undefined) return
+        event.preventDefault()
+        setCodePreviewWidth(width + dx)
+      }}
+      // 8px wide, centred on the border, above the code.
+      className="group absolute inset-y-0 left-0 z-20 flex w-2 -translate-x-1/2 cursor-col-resize touch-none outline-none"
+    >
+      <StripLine dragging={dragging} vertical />
+    </div>
+  )
+}

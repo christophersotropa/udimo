@@ -12,10 +12,11 @@ import { CheckIcon } from '../panels/icons.tsx'
 import { menuKeys, useFloatingMenu } from './useFloatingMenu.ts'
 
 // The element picker: opens from the element row on a graph node and lists
-// the elements that node can use (any element, or buttons only for "When
-// pressed"), top to bottom as in the Explorer, with a search box. Each row
-// shows the element's name and, dimmer, the path to its parent, so two
-// elements with the same name can be told apart. The node's current
+// the elements that node can use (any element, buttons only for "When
+// pressed", text elements only for "Set text"), top to bottom as in the
+// Explorer, with a search box. Each row shows the element's name and,
+// dimmer, the path to its parent, so two elements with the same name can
+// be told apart. The node's current
 // element has a tick. Arrow keys and Enter work, like the Add node menu.
 export function ElementPicker({
   x,
@@ -41,7 +42,10 @@ export function ElementPicker({
   const [highlight, setHighlight] = useState(() =>
     Math.max(0, choices.indexOf(graphNode.element ?? '')),
   )
-  const buttonsOnly = GRAPH_NODE_KINDS[graphNode.kind].elements === 'buttons'
+  // Buttons only ("When pressed"), text elements only ("Set text"), or any.
+  const need = GRAPH_NODE_KINDS[graphNode.kind].elements
+  const what =
+    need === 'buttons' ? 'buttons' : need === 'text' ? 'text elements' : null
 
   function onKeyDown(event: KeyboardEvent) {
     menuKeys(event, choices.length, setHighlight, () => {
@@ -67,7 +71,7 @@ export function ElementPicker({
             setQuery(event.target.value)
             setHighlight(0)
           }}
-          placeholder={buttonsOnly ? 'Search buttons' : 'Search elements'}
+          placeholder={`Search ${what ?? 'elements'}`}
           aria-label="Search elements"
           className="h-7 w-full rounded-sm bg-app px-2 text-body text-ink ring-1 ring-accent outline-none placeholder:text-muted"
         />
@@ -77,8 +81,8 @@ export function ElementPicker({
           <p className="px-3 py-3 text-sm text-muted">
             {query
               ? `Nothing matches “${query}”.`
-              : buttonsOnly
-                ? 'No buttons yet. Add a TextButton or ImageButton on the Design side.'
+              : what
+                ? `No ${what} yet. Add one on the Design side.`
                 : 'No elements yet. Add some on the Design side.'}
           </p>
         )}
@@ -113,7 +117,9 @@ export function ElementPicker({
         })}
       </div>
       <p className="border-t border-line px-3 pt-1.5 pb-1 text-note text-muted">
-        {buttonsOnly ? 'Buttons only' : 'Or drag one in from the Explorer'}
+        {what
+          ? `${what.charAt(0).toUpperCase()}${what.slice(1)} only`
+          : 'Or drag one in from the Explorer'}
       </p>
     </div>
   )

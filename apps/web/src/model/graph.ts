@@ -1,3 +1,10 @@
+import { isTextClass } from './classes.ts'
+import type { EasingDirection, EasingStyle } from './enums.ts'
+import {
+  type LogicPropertyName,
+  type LogicValue,
+  propertyFits,
+} from './logicProperties.ts'
 import type { NodeId, UiDocument } from './types.ts'
 
 // The logic graph: what the UI does when it's used, drawn as nodes and
@@ -23,9 +30,9 @@ export type GraphNodeId = string
 export type WireId = string
 
 // Every kind of graph node, with what the editor shows for it.
-// `elements` says which elements it can be pointed at: buttons only, or
-// any element (every element is a GuiObject, which has Visible and the
-// mouse events).
+// `elements` says which elements it can be pointed at: buttons only, text
+// elements only, any element (every element is a GuiObject, which has
+// Visible and the mouse events), or none at all (Wait).
 export const GRAPH_NODE_KINDS = {
   Activated: {
     role: 'event',
@@ -63,13 +70,37 @@ export const GRAPH_NODE_KINDS = {
     hint: 'Show it if hidden, hide it if shown',
     elements: 'any',
   },
+  SetText: {
+    role: 'action',
+    title: 'Set text',
+    hint: 'Change what a label, button or text box says',
+    elements: 'text',
+  },
+  SetProperty: {
+    role: 'action',
+    title: 'Set property',
+    hint: 'Change a property at once, like a colour or size',
+    elements: 'any',
+  },
+  Tween: {
+    role: 'action',
+    title: 'Tween',
+    hint: 'Animate a property smoothly (TweenService)',
+    elements: 'any',
+  },
+  Wait: {
+    role: 'action',
+    title: 'Wait',
+    hint: 'Pause before the next action',
+    elements: 'none',
+  },
 } as const satisfies Record<
   string,
   {
     role: 'event' | 'action'
     title: string
     hint: string
-    elements: 'buttons' | 'any'
+    elements: 'buttons' | 'text' | 'any' | 'none'
   }
 >
 
@@ -82,8 +113,48 @@ export type GraphNode = {
   at: { x: number; y: number }
   // The element it listens to (an event) or changes (an action). null
   // until one is picked; a node without one is left out of the script.
+  // (Always null for a kind that takes none, like Wait.)
   element: NodeId | null
+  // The rest of its settings, for the kinds that have any (see
+  // NodeSettings). Missing ones take their defaults (settingsOf).
+  settings?: NodeSettings
 }
+
+// A graph node's settings beyond its element. Which ones a node uses
+// depends on its kind:
+// - SetText: text.
+// - SetProperty: property, value (what it's set to).
+// - Tween: property, value (what it animates to), seconds (how long),
+//   easingStyle and easingDirection (how it speeds up and slows down),
+//   waitToFinish (the next action waits until it's done).
+// - Wait: seconds.
+export type NodeSettings = {
+  text?: string
+  property?: LogicPropertyName | null
+  value?: LogicValue
+  seconds?: number
+  easingStyle?: EasingStyle
+  easingDirection?: EasingDirection
+  waitToFinish?: boolean
+}
+
+// A node's settings with the defaults filled in. TweenService's own
+// default easing is Quad, Out (quick at first, gently settling).
+export function settingsOf(node: GraphNode) {
+  return {
+    text: '',
+    property: null,
+    seconds: node.kind === 'Tween' ? 0.3 : 1,
+    easingStyle: 'Quad',
+    easingDirection: 'Out',
+    waitToFinish: false,
+    ...node.settings,
+  } satisfies NodeSettings
+}
+
+// True if a kind has a property to pick (SetProperty and Tween).
+export const usesProperty = (kind: GraphNodeKind) =>
+  kind === 'SetProperty' || kind === 'Tween'
 
 // "After `from`, do `to`." `to` is always an action. A graph node has one
 // way out, so at most one wire leaves it; many may arrive (two events can
@@ -129,7 +200,8 @@ export function chainFrom(
 }
 
 // True if a graph node of `kind` can point at element `id`: it exists,
-// isn't the ScreenGui itself, and is a button if the kind needs one.
+// isn't the ScreenGui itself, and is a button or text element if the kind
+// needs one. Never, for a kind that takes no element.
 export function kindFits(
   doc: UiDocument,
   kind: GraphNodeKind,
@@ -137,10 +209,32 @@ export function kindFits(
 ): id is NodeId {
   const element = id === null ? undefined : doc.nodes[id]
   if (!element || element.parentId === null) return false
-  if (GRAPH_NODE_KINDS[kind].elements === 'any') return true
-  return (
-    element.className === 'TextButton' || element.className === 'ImageButton'
-  )
+  switch (GRAPH_NODE_KINDS[kind].elements) {
+    case 'any':
+      return true
+    case 'none':
+      return false
+    case 'text':
+      return isTextClass(element.className)
+    case 'buttons':
+      return (
+        element.className === 'TextButton' ||
+        element.className === 'ImageButton'
+      )
+  }
+}
+
+// What a kind's element has to be, for messages: "a button (TextButton or
+// ImageButton)". (For 'any', what it mustn't be: the ScreenGui.)
+export function elementNeed(kind: GraphNodeKind): string {
+  switch (GRAPH_NODE_KINDS[kind].elements) {
+    case 'buttons':
+      return 'a button (TextButton or ImageButton)'
+    case 'text':
+      return 'a text element (TextLabel, TextButton or TextBox)'
+    default:
+      return 'an element other than the ScreenGui'
+  }
 }
 
 // True if `node` can point at element `id` (see kindFits).
@@ -167,9 +261,33 @@ export function elementProblem(
   doc: UiDocument,
   node: GraphNode,
 ): ElementProblem | null {
+  if (GRAPH_NODE_KINDS[node.kind].elements === 'none') return null
   if (node.element === null) return 'none'
   if (!doc.nodes[node.element]) return 'deleted'
   return canTarget(doc, node, node.element) ? null : 'unsuitable'
+}
+
+// What's wrong with a node's other settings, so it's left out of the
+// script, or null if nothing: SetProperty and Tween need a property, and
+// one their element has (from a hand-edited file, or a changed element).
+export function settingsProblem(
+  doc: UiDocument,
+  node: GraphNode,
+): string | null {
+  if (!usesProperty(node.kind)) return null
+  const { property } = settingsOf(node)
+  if (property === null) return 'it has no property picked yet'
+  const element = node.element ? doc.nodes[node.element] : undefined
+  if (element && !propertyFits(element.className, property)) {
+    return `a ${element.className} has no ${property}`
+  }
+  return null
+}
+
+// True if a graph node can be written into the script: its element and
+// its settings are fine.
+export function isUsable(doc: UiDocument, node: GraphNode): boolean {
+  return !elementProblem(doc, node) && !settingsProblem(doc, node)
 }
 
 // The elements a graph node of `kind` can point at, in Explorer order (top
