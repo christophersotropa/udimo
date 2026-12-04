@@ -21,13 +21,18 @@ import {
 } from './enums.ts'
 import { FONTS } from './fonts.ts'
 import {
+  COMPARE_OPERATORS,
+  connectionOf,
   GRAPH_NODE_KINDS,
   type GraphNode,
   type GraphNodeId,
-  isEvent,
+  isFlowWire,
   type LogicGraph,
+  type LogicVariable,
   type NodeSettings,
+  SET_MODES,
   type Wire,
+  wireFits,
 } from './graph.ts'
 import { isLogicProperty, isValueOf } from './logicProperties.ts'
 import { isSafeImageDataUrl, withUsedImagesOnly } from './previewImages.ts'
@@ -438,6 +443,27 @@ function readNodeSettings(value: unknown): NodeSettings | undefined {
         settings.value = v.value as NodeSettings['value']
       }
     }
+  } else if (v.value !== undefined) {
+    // Set variable's value: a number or a true/false.
+    if (!isNumber(v.value) && !isBoolean(v.value)) broken()
+    settings.value = v.value as number | boolean
+  }
+  if (v.operator !== undefined) {
+    if (!COMPARE_OPERATORS.includes(v.operator as never)) broken()
+    settings.operator = v.operator as NodeSettings['operator']
+  }
+  for (const side of ['a', 'b'] as const) {
+    if (v[side] === undefined) continue
+    if (!isNumber(v[side])) broken()
+    settings[side] = v[side] as number
+  }
+  if (v.variable !== undefined) {
+    if (v.variable !== null && !isString(v.variable)) broken()
+    settings.variable = v.variable as string | null
+  }
+  if (v.mode !== undefined) {
+    if (!SET_MODES.includes(v.mode as never)) broken()
+    settings.mode = v.mode as NodeSettings['mode']
   }
   if (v.seconds !== undefined) {
     if (!isNonNegative(v.seconds)) broken()
@@ -476,6 +502,7 @@ function readLogic(
   ) {
     fail('The logic graph can’t be read.')
   }
+  const variables = readVariables(value.variables)
   const graphNodes: Record<GraphNodeId, GraphNode> = {}
   const skipped = new Set<string>()
   for (const [id, raw] of Object.entries(value.nodes)) {
@@ -506,38 +533,85 @@ function readLogic(
           : null,
     }
     const settings = readNodeSettings(raw.settings)
-    if (settings) graphNodes[id].settings = settings
+    if (settings) {
+      // A variable that isn't there (deleted) leaves the node without one.
+      if (
+        settings.variable &&
+        !(variables && Object.hasOwn(variables, settings.variable))
+      ) {
+        settings.variable = null
+      }
+      graphNodes[id].settings = settings
+    }
   }
 
-  const wires: Wire[] = []
+  const graph: LogicGraph = { nodes: graphNodes, wires: [] }
+  if (variables) graph.variables = variables
   const wireIds = new Set<string>()
-  const leaving = new Set<GraphNodeId>()
+  // The flow ways out and value inputs already taken: one wire each.
+  const taken = new Set<string>()
+  const broken = () => fail('The logic graph has a broken wire.')
   for (const raw of value.wires) {
-    if (!isRecord(raw) || !isString(raw.id) || !isSafeId(raw.id)) {
-      fail('The logic graph has a broken wire.')
+    if (!isRecord(raw) || !isString(raw.id) || !isSafeId(raw.id)) broken()
+    const { id, from, to, fromPin, toPin } = raw as Record<string, unknown>
+    if (!isString(from) || !isString(to)) broken()
+    if (fromPin !== undefined && !isString(fromPin)) broken()
+    if (toPin !== undefined && !isString(toPin)) broken()
+    if (skipped.has(from as string) || skipped.has(to as string)) continue
+    const wire: Wire = {
+      id: id as string,
+      from: from as string,
+      to: to as string,
     }
-    const { id, from, to } = raw as Record<string, unknown>
-    if (!isString(from) || !isString(to))
-      fail('The logic graph has a broken wire.')
-    if (skipped.has(from) || skipped.has(to)) continue
-    const target = Object.hasOwn(graphNodes, to) ? graphNodes[to] : undefined
-    // Wires join graph nodes that are there, lead to an action, never
-    // back to where they start, and only one leaves each graph node.
+    if (fromPin !== undefined) wire.fromPin = fromPin as string
+    if (toPin !== undefined) wire.toPin = toPin as string
+    // Wires join pins that are there and fit, with one wire per flow way
+    // out and per value input.
+    const c = connectionOf(wire)
+    const slot = isFlowWire(wire)
+      ? `out ${c.from} ${c.fromPin}`
+      : `in ${c.to} ${c.toPin}`
     if (
-      !Object.hasOwn(graphNodes, from) ||
-      !target ||
-      isEvent(target) ||
-      from === to ||
-      leaving.has(from) ||
-      wireIds.has(id as string)
+      !Object.hasOwn(graphNodes, c.from) ||
+      !Object.hasOwn(graphNodes, c.to) ||
+      !wireFits(graph, c) ||
+      taken.has(slot) ||
+      wireIds.has(wire.id)
     ) {
-      fail('The logic graph has a broken wire.')
+      broken()
     }
-    leaving.add(from)
-    wireIds.add(id as string)
-    wires.push({ id: id as string, from, to })
+    taken.add(slot)
+    wireIds.add(wire.id)
+    graph.wires.push(wire)
   }
-  return { nodes: graphNodes, wires }
+  return graph
+}
+
+// The graph's variables (LogicVariable), each checked: a name, a type,
+// and a starting value of that type. undefined when there are none.
+function readVariables(
+  value: unknown,
+): Record<string, LogicVariable> | undefined {
+  if (value === undefined) return undefined
+  const broken = () => fail('The logic graph has a broken variable.')
+  if (!isRecord(value)) broken()
+  const variables: Record<string, LogicVariable> = {}
+  for (const [id, raw] of Object.entries(value as JsonRecord)) {
+    if (!isSafeId(id) || !isRecord(raw) || raw.id !== id) broken()
+    const v = raw as JsonRecord
+    const ok =
+      isString(v.name) &&
+      ((v.type === 'number' && isNumber(v.initial)) ||
+        (v.type === 'boolean' && isBoolean(v.initial)))
+    if (!ok) broken()
+    variables[id] = {
+      id,
+      name: v.name as string,
+      type: v.type as LogicVariable['type'],
+      initial: v.initial as number | boolean,
+    }
+  }
+  return variables
 }
 
 function readDocument(value: unknown): UiDocument {

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import type { LogicGraph } from '../model/graph.ts'
 import {
   chain,
+  node,
   shopDocument,
   together,
+  wire,
   withLogic,
 } from '../model/testGraphs.ts'
 import { compileLogic, leftOutReason, logicScriptSource } from './logic.ts'
@@ -304,5 +307,132 @@ describe('the text, property, tween and wait actions', () => {
       withLogic(store.getState().document, logic),
     )!
     expect(source).toContain('local task2 = gui:WaitForChild("task")')
+  })
+})
+
+describe('branches, comparisons and variables', () => {
+  // "BuyButton is pressed" → change coins by 1 → if coins >= 3 then show
+  // the window, else set the button's text.
+  function counter() {
+    const { doc, buy, window } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        press: node('press', 'Activated', undefined, buy),
+        add: node('add', 'SetVariable', {
+          variable: 'v1',
+          mode: 'change',
+          value: 1,
+        }),
+        branch: node('branch', 'Branch'),
+        compare: node('compare', 'Compare', { operator: '>=', b: 3 }),
+        coins: node('coins', 'GetVariable', { variable: 'v1' }),
+        show: node('show', 'Show', undefined, window),
+        text: node('text', 'SetText', { text: 'Keep going' }, buy),
+      },
+      wires: [
+        wire('press', 'add'),
+        wire('add', 'branch'),
+        wire('coins', 'compare', 'value', 'a'),
+        wire('compare', 'branch', 'value', 'condition'),
+        wire('branch', 'show', 'true'),
+        wire('branch', 'text', 'false'),
+      ],
+      variables: {
+        v1: { id: 'v1', name: 'coins', type: 'number', initial: 0 },
+      },
+    }
+    return withLogic(doc, logic)
+  }
+
+  it('writes variables, changes and if/else', () => {
+    expect(logicScriptSource(counter())).toBe(
+      [
+        ...HEADER,
+        'local buyButton = gui:WaitForChild("Shop"):WaitForChild("BuyButton")',
+        'local shopWindow = gui:WaitForChild("ShopWindow")',
+        '',
+        'local coins = 0',
+        '',
+        '-- When BuyButton is pressed',
+        'buyButton.Activated:Connect(function()',
+        '\tcoins += 1',
+        '\tif coins >= 3 then',
+        '\t\tshopWindow.Visible = true',
+        '\telse',
+        '\t\tbuyButton.Text = "Keep going"',
+        '\tend',
+        'end)',
+        '',
+      ].join('\n'),
+    )
+  })
+
+  it('turns the condition round when only False does something', () => {
+    const doc = counter()
+    doc.logic!.wires = doc.logic!.wires.filter((w) => w.to !== 'show')
+    expect(logicScriptSource(doc)).toContain(
+      '\tif not (coins >= 3) then\n\t\tbuyButton.Text = "Keep going"\n\tend',
+    )
+  })
+
+  it('lights up the if line for the Compare and Get variable feeding it', () => {
+    const { source, lines } = compileLogic(counter())!
+    const text = source.split('\n')
+    const linesOf = (id: string) =>
+      lines.flatMap((from, i) => (from.includes(id) ? [text[i]] : []))
+    expect(linesOf('compare')).toEqual(['\tif coins >= 3 then'])
+    expect(linesOf('coins')).toEqual([
+      'local coins = 0',
+      '\tif coins >= 3 then',
+    ])
+    expect(linesOf('branch')).toEqual([
+      '\tif coins >= 3 then',
+      '\telse',
+      '\tend',
+    ])
+  })
+
+  it('sets and toggles, with a value wired in or typed', () => {
+    const { doc, buy } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        press: node('press', 'Activated', undefined, buy),
+        set: node('set', 'SetVariable', { variable: 'v2' }),
+        toggle: node('toggle', 'SetVariable', {
+          variable: 'v2',
+          mode: 'toggle',
+        }),
+        big: node('big', 'SetVariable', { variable: 'v1', value: 5.5 }),
+        compare: node('compare', 'Compare', { operator: '~=', a: 1, b: 2 }),
+      },
+      wires: [
+        wire('press', 'set'),
+        wire('set', 'toggle'),
+        wire('toggle', 'big'),
+        wire('compare', 'set', 'value', 'value'),
+      ],
+      variables: {
+        v1: { id: 'v1', name: 'Coins total', type: 'number', initial: 10 },
+        v2: { id: 'v2', name: 'open', type: 'boolean', initial: true },
+      },
+    }
+    const source = logicScriptSource(withLogic(doc, logic))!
+    expect(source).toContain('local coinsTotal = 10\nlocal open = true')
+    expect(source).toContain(
+      '\topen = 1 ~= 2\n\topen = not open\n\tcoinsTotal = 5.5',
+    )
+  })
+
+  it('stops at a Branch with no condition, and explains a lone value', () => {
+    const doc = counter()
+    doc.logic!.wires = doc.logic!.wires.filter((w) => w.from !== 'compare')
+    const compiled = compileLogic(doc)!
+    expect(compiled.source).toContain('\tcoins += 1\nend)')
+    expect(leftOutReason(doc, compiled, 'branch')).toBe(
+      'nothing is wired into its condition yet',
+    )
+    expect(leftOutReason(doc, compiled, 'compare')).toBe(
+      'its value isn’t wired into anything that runs yet',
+    )
   })
 })

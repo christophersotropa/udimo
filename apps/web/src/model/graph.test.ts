@@ -7,11 +7,13 @@ import {
   elementProblem,
   kindFits,
   type LogicGraph,
-  settingsProblem,
   lostReferences,
+  pinsOf,
   searchGraphKinds,
+  setModeOf,
+  settingsProblem,
 } from './graph.ts'
-import { chain, shopDocument, withLogic } from './testGraphs.ts'
+import { chain, node, shopDocument, wire, withLogic } from './testGraphs.ts'
 
 describe('chainFrom', () => {
   it('follows the wires from an event, in order', () => {
@@ -65,6 +67,13 @@ describe('canTarget', () => {
 })
 
 describe('canConnect', () => {
+  // A flow wire from `from`'s "next" to `to`'s "in".
+  const flow = (from: string, to: string) => ({
+    from,
+    fromPin: 'next',
+    to,
+    toPin: 'in',
+  })
   // When pressed → Show → Hide, and a lone Toggle.
   const graph = (): LogicGraph => {
     const g = chain(['Activated', null], ['Show', null], ['Hide', null])
@@ -78,21 +87,21 @@ describe('canConnect', () => {
   }
 
   it('allows a wire into an action, even from a node already wired', () => {
-    expect(canConnect(graph(), 'g3', 'lone')).toBe(true)
-    expect(canConnect(graph(), 'g1', 'lone')).toBe(true) // replaces g1 → g2
+    expect(canConnect(graph(), flow('g3', 'lone'))).toBe(true)
+    expect(canConnect(graph(), flow('g1', 'lone'))).toBe(true) // replaces g1 → g2
   })
 
   it('refuses a wire into an event, or to itself', () => {
-    expect(canConnect(graph(), 'lone', 'g1')).toBe(false)
-    expect(canConnect(graph(), 'g2', 'g2')).toBe(false)
+    expect(canConnect(graph(), flow('lone', 'g1'))).toBe(false)
+    expect(canConnect(graph(), flow('g2', 'g2'))).toBe(false)
   })
 
   it('refuses a wire that would make a loop', () => {
-    expect(canConnect(graph(), 'g3', 'g2')).toBe(false)
+    expect(canConnect(graph(), flow('g3', 'g2'))).toBe(false)
   })
 
   it('refuses graph nodes that aren’t there', () => {
-    expect(canConnect(graph(), 'g1', 'gone')).toBe(false)
+    expect(canConnect(graph(), flow('g1', 'gone'))).toBe(false)
   })
 })
 
@@ -100,7 +109,9 @@ describe('searchGraphKinds', () => {
   it('lists everything, events first', () => {
     const kinds = searchGraphKinds('')
     expect(kinds.slice(0, 3)).toEqual(['Activated', 'MouseEnter', 'MouseLeave'])
-    expect(kinds).toHaveLength(10)
+    expect(kinds).toHaveLength(14)
+    // Values last.
+    expect(kinds.slice(-2)).toEqual(['Compare', 'GetVariable'])
   })
 
   it('matches titles, hints and Roblox names', () => {
@@ -118,6 +129,8 @@ describe('searchGraphKinds', () => {
       'SetProperty',
       'Tween',
       'Wait',
+      'Branch',
+      'SetVariable',
     ])
   })
 
@@ -215,5 +228,117 @@ describe('the new action kinds', () => {
     )
     graph.nodes.g3.settings = { property: 'TextColor3' }
     expect(settingsProblem(doc, graph.nodes.g3)).toBeNull()
+  })
+})
+
+describe('branches, values and variables', () => {
+  // coins (a number) and isOpen (a true/false), and one of each new node.
+  const graph = (): LogicGraph => ({
+    nodes: {
+      press: node('press', 'Activated'),
+      branch: node('branch', 'Branch'),
+      compare: node('compare', 'Compare'),
+      coins: node('coins', 'GetVariable', { variable: 'v1' }),
+      open: node('open', 'GetVariable', { variable: 'v2' }),
+      setCoins: node('setCoins', 'SetVariable', { variable: 'v1' }),
+      toggle: node('toggle', 'SetVariable', { variable: 'v2', mode: 'toggle' }),
+    },
+    wires: [],
+    variables: {
+      v1: { id: 'v1', name: 'coins', type: 'number', initial: 0 },
+      v2: { id: 'v2', name: 'isOpen', type: 'boolean', initial: false },
+    },
+  })
+
+  it('gives each kind its pins', () => {
+    const g = graph()
+    expect(pinsOf(g, g.nodes.branch)).toEqual({
+      flowIn: true,
+      flowOut: ['true', 'false'],
+      inputs: [{ pin: 'condition', type: 'boolean' }],
+      output: null,
+    })
+    expect(pinsOf(g, g.nodes.compare).output).toBe('boolean')
+    expect(pinsOf(g, g.nodes.coins).output).toBe('number')
+    expect(pinsOf(g, g.nodes.open).output).toBe('boolean')
+    // Set takes a value of its variable's type; Toggle takes none.
+    expect(pinsOf(g, g.nodes.setCoins).inputs).toEqual([
+      { pin: 'value', type: 'number' },
+    ])
+    expect(pinsOf(g, g.nodes.toggle).inputs).toEqual([])
+  })
+
+  it('only wires a value into an input of the same type', () => {
+    const g = graph()
+    const value = (from: string, to: string, toPin: string) =>
+      canConnect(g, { from, fromPin: 'value', to, toPin })
+    expect(value('compare', 'branch', 'condition')).toBe(true)
+    expect(value('open', 'branch', 'condition')).toBe(true)
+    expect(value('coins', 'branch', 'condition')).toBe(false) // a number
+    expect(value('coins', 'compare', 'a')).toBe(true)
+    expect(value('coins', 'setCoins', 'value')).toBe(true)
+    // Not into a flow pin, and not from a flow pin into a value input.
+    expect(value('coins', 'setCoins', 'in')).toBe(false)
+    expect(
+      canConnect(g, {
+        from: 'press',
+        fromPin: 'next',
+        to: 'compare',
+        toPin: 'a',
+      }),
+    ).toBe(false)
+  })
+
+  it('wires a Branch’s ways out like any other', () => {
+    const g = graph()
+    const out = (pin: string, to: string) =>
+      canConnect(g, { from: 'branch', fromPin: pin, to, toPin: 'in' })
+    expect(out('true', 'setCoins')).toBe(true)
+    expect(out('false', 'toggle')).toBe(true)
+    expect(out('next', 'toggle')).toBe(false) // a Branch has no "next"
+    // Value nodes have no flow pins.
+    expect(out('true', 'compare')).toBe(false)
+  })
+
+  it('refuses a flow loop through a Branch', () => {
+    const g = graph()
+    g.wires.push(wire('setCoins', 'branch'), wire('branch', 'toggle', 'true'))
+    expect(
+      canConnect(g, {
+        from: 'toggle',
+        fromPin: 'next',
+        to: 'setCoins',
+        toPin: 'in',
+      }),
+    ).toBe(false)
+  })
+
+  it('falls back to Set when a mode doesn’t fit the variable', () => {
+    const g = graph()
+    g.nodes.setCoins.settings = { variable: 'v1', mode: 'toggle' }
+    expect(setModeOf(g, g.nodes.setCoins)).toBe('set')
+    g.nodes.toggle.settings = { variable: 'v2', mode: 'change' }
+    expect(setModeOf(g, g.nodes.toggle)).toBe('set')
+  })
+
+  it('says what a Branch or variable node still needs', () => {
+    const doc = withLogic(shopDocument().doc, graph())
+    const logic = doc.logic!
+    expect(settingsProblem(doc, logic.nodes.branch)).toBe(
+      'nothing is wired into its condition yet',
+    )
+    logic.nodes.coins.settings = { variable: null }
+    expect(settingsProblem(doc, logic.nodes.coins)).toBe(
+      'it has no variable picked yet',
+    )
+    logic.nodes.open.settings = { variable: 'gone' }
+    expect(settingsProblem(doc, logic.nodes.open)).toBe(
+      'its variable was deleted',
+    )
+    // Something unfinished wired in makes the node unfinished too.
+    logic.wires.push(wire('open', 'branch', 'value', 'condition'))
+    expect(settingsProblem(doc, logic.nodes.branch)).toBe(
+      'the “Get variable” wired into it isn’t finished',
+    )
   })
 })

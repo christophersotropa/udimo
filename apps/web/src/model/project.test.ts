@@ -397,4 +397,87 @@ describe('logic graphs in project files', () => {
     data.document.logic.nodes.g2.settings = { easingStyle: 'Wobbly' }
     expectRejected(JSON.stringify(data), 'broken node')
   })
+
+  it('keep variables and value wires', () => {
+    const { doc, buy } = withGraph()
+    const logic = structuredClone(doc.logic!)
+    logic.variables = {
+      v1: { id: 'v1', name: 'coins', type: 'number', initial: 3 },
+    }
+    logic.nodes.get = {
+      id: 'get',
+      kind: 'GetVariable',
+      at: { x: 0, y: 200 },
+      element: null,
+      settings: { variable: 'v1' },
+    }
+    logic.nodes.cmp = {
+      id: 'cmp',
+      kind: 'Compare',
+      at: { x: 200, y: 200 },
+      element: null,
+      settings: { operator: '>=', b: 10 },
+    }
+    logic.nodes.set = {
+      id: 'set',
+      kind: 'SetVariable',
+      at: { x: 400, y: 200 },
+      element: buy,
+      settings: { variable: 'v1', mode: 'change', value: 1 },
+    }
+    logic.wires.push({
+      id: 'vw',
+      from: 'get',
+      to: 'cmp',
+      fromPin: 'value',
+      toPin: 'a',
+    })
+    const saved = { ...doc, logic }
+    const opened = parseProject(serializeProject(saved))
+    // Set variable takes no element: one in the file is dropped.
+    expect(opened.logic!.nodes.set.element).toBeNull()
+    opened.logic!.nodes.set.element = buy
+    expect(opened).toEqual(saved)
+  })
+
+  it('reject a value wire into the wrong type, and broken variables', () => {
+    const { doc } = withGraph()
+    const data = fileOf(doc)
+    data.document.logic.variables = {
+      v1: { id: 'v1', name: 'coins', type: 'number', initial: 0 },
+    }
+    data.document.logic.nodes.get = {
+      id: 'get',
+      kind: 'GetVariable',
+      at: { x: 0, y: 0 },
+      element: null,
+      settings: { variable: 'v1' },
+    }
+    data.document.logic.nodes.br = {
+      id: 'br',
+      kind: 'Branch',
+      at: { x: 0, y: 0 },
+      element: null,
+    }
+    const wrongType = structuredClone(data)
+    wrongType.document.logic.wires.push({
+      id: 'x',
+      from: 'get',
+      to: 'br',
+      fromPin: 'value',
+      toPin: 'condition',
+    })
+    expectRejected(JSON.stringify(wrongType), 'broken wire')
+
+    const badVariable = structuredClone(data)
+    badVariable.document.logic.variables.v1.initial = 'zero'
+    expectRejected(JSON.stringify(badVariable), 'broken variable')
+
+    // A node pointing at a variable that isn't there just loses it.
+    const missing = structuredClone(data)
+    missing.document.logic.nodes.get.settings.variable = 'gone'
+    expect(
+      parseProject(JSON.stringify(missing)).logic!.nodes.get.settings!.variable,
+    ).toBeNull()
+  })
 })
