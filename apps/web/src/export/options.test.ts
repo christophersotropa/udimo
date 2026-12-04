@@ -60,6 +60,37 @@ describe('documentForExport', () => {
   })
 })
 
+describe('hover and press looks when converting to Scale', () => {
+  it('change size in Scale, like the element they belong to', () => {
+    const store = createDocumentStore()
+    const { addNode, setStates } = store.getState()
+    const button = addNode(store.getState().document.rootId, 'TextButton', {
+      Size: { xs: 0, xo: 200, ys: 0, yo: 50 },
+    })
+    setStates(button, { pressed: { Size: { xs: 0, xo: 190, ys: 0, yo: 45 } } })
+    const exported = documentForExport(store.getState().document, {
+      convertToScale: true,
+      screen: SCREEN,
+    })
+    expect(exported.nodes[button].props.Size).toEqual({
+      xs: 0.2,
+      xo: 0,
+      ys: 0.1,
+      yo: 0,
+    })
+    expect(exported.nodes[button].states!.pressed!.Size).toEqual({
+      xs: 0.19,
+      xo: 0,
+      ys: 0.09,
+      yo: 0,
+    })
+    // And the script tweens between the two in Scale.
+    expect(documentToLuau(exported)).toContain(
+      'pressed = { Size = UDim2.new(0.19, 0, 0.09, 0) }',
+    )
+  })
+})
+
 describe('ResetOnSpawn', () => {
   it("is Studio's true unless asked otherwise", () => {
     const { doc } = setup()

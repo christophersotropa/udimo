@@ -2,7 +2,7 @@ import { resolveProps } from './defaults.ts'
 import { absoluteBox, contentArea } from './layout.ts'
 import type { ScreenSize } from './screen.ts'
 import { topLevelNodes } from './tree.ts'
-import type { NodeId, UDim2, UiDocument } from './types.ts'
+import type { ElementStates, NodeId, UDim2, UiDocument } from './types.ts'
 
 // "Make responsive": rewrite Position and Size as Scale (a fraction of the
 // parent) instead of Offset (pixels), so the UI grows and shrinks with the
@@ -63,12 +63,7 @@ export function planUnitConversion(
 
   function visit(id: NodeId) {
     const node = doc.nodes[id]
-    const parentId = node.parentId!
-    const area = contentArea(
-      doc.nodes[parentId],
-      absoluteBox(doc, parentId, screen),
-      doc,
-    )
+    const area = parentArea(doc, id, screen)
     const { Position, Size } = resolveProps(node)
     plan.set(id, {
       Position: convertUDim2(Position, area, to),
@@ -78,6 +73,47 @@ export function planUnitConversion(
   }
 
   // A child selected with its parent is converted once, as part of it.
+  for (const id of topLevelNodes(doc, ids)) {
+    if (doc.nodes[id]?.parentId) visit(id)
+  }
+  return plan
+}
+
+// The area an element's Scale is measured against: its parent's content
+// area on `screen`.
+function parentArea(doc: UiDocument, id: NodeId, screen: ScreenSize) {
+  const parentId = doc.nodes[id].parentId!
+  return contentArea(
+    doc.nodes[parentId],
+    absoluteBox(doc, parentId, screen),
+    doc,
+  )
+}
+
+// The same conversion for the Sizes in hover and press looks (see
+// model/states.ts), so a look changes size in the same units as the
+// element itself. Only elements whose looks have a Size are listed, with
+// their new looks.
+export function planStateConversion(
+  doc: UiDocument,
+  ids: NodeId[],
+  to: Units,
+  screen: ScreenSize,
+): Map<NodeId, ElementStates> {
+  const plan = new Map<NodeId, ElementStates>()
+  function visit(id: NodeId) {
+    const node = doc.nodes[id]
+    const states = node.states
+    if (states?.hover?.Size || states?.pressed?.Size) {
+      const area = parentArea(doc, id, screen)
+      const converted = structuredClone(states)
+      for (const look of [converted.hover, converted.pressed]) {
+        if (look?.Size) look.Size = convertUDim2(look.Size, area, to)
+      }
+      plan.set(id, converted)
+    }
+    for (const childId of node.children) visit(childId)
+  }
   for (const id of topLevelNodes(doc, ids)) {
     if (doc.nodes[id]?.parentId) visit(id)
   }

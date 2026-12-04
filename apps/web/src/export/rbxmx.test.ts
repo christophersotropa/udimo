@@ -459,6 +459,17 @@ describe('documentToRbxmx', () => {
     expect(box.get('Text')).toBe('string:')
   })
 
+  it('turns AutoButtonColor off on a button with its own looks', () => {
+    const store = createDocumentStore()
+    const { addNode, setStates } = store.getState()
+    const button = addNode(store.getState().document.rootId, 'TextButton')
+    setStates(button, { hover: { Rotation: 3 } })
+    const xml = documentToRbxmx(store.getState().document)
+    expect(propertiesOf(xml, 'TextButton').get('AutoButtonColor')).toBe(
+      'bool:false',
+    )
+  })
+
   it('escapes names and text that contain XML characters', () => {
     const store = createDocumentStore()
     const { addNode, renameNode } = store.getState()

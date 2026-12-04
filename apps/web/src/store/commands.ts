@@ -8,7 +8,11 @@ import { cascadeShift, planInsert } from '../model/insert.ts'
 import { isLaidOut } from '../model/layout.ts'
 import { SCREEN, type ScreenSize } from '../model/screen.ts'
 import { inTreeOrder, topLevelNodes } from '../model/tree.ts'
-import { planUnitConversion, type Units } from '../model/responsive.ts'
+import {
+  planStateConversion,
+  planUnitConversion,
+  type Units,
+} from '../model/responsive.ts'
 import { planWrap } from '../model/wrap.ts'
 import { MODIFIER_CLASSES } from '../model/modifiers.ts'
 import type {
@@ -112,6 +116,7 @@ function copySubtree(
   )
   renameNode(copyId, source.name) // Roblox keeps the name on a duplicate
   copyModifiers(store, source, copyId)
+  if (source.states) store.getState().setStates(copyId, source.states)
   const preview = previewOf(sourceDoc, source)
   if (preview) {
     store
@@ -290,11 +295,15 @@ export function convertUnits(
   to: Units,
   screen: ScreenSize = SCREEN,
 ) {
-  const plan = planUnitConversion(store.getState().document, ids, to, screen)
+  const { document } = store.getState()
+  const plan = planUnitConversion(document, ids, to, screen)
+  // Hover and press looks with a Size change units with their element.
+  const looks = planStateConversion(document, ids, to, screen)
   if (plan.size === 0) return
   asOneStep(store, () => {
-    const { updateProps } = store.getState()
+    const { updateProps, setStates } = store.getState()
     for (const [id, props] of plan) updateProps(id, props)
+    for (const [id, states] of looks) setStates(id, states)
   })
 }
 

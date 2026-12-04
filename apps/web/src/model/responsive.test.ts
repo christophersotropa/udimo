@@ -120,4 +120,20 @@ describe('making a window responsive', () => {
     )
     expect([...plan.keys()]).toEqual([panel, button])
   })
+
+  it('converts the Size in a hover or press look too, as one undo step', () => {
+    const { store, panel, button } = setup()
+    // Pressed: 10 pixels smaller each way (the panel is 400 × 300).
+    store.getState().setStates(button, {
+      hover: { Rotation: 2 },
+      pressed: { Size: { xs: 0, xo: 110, ys: 0, yo: 30 } },
+    })
+    const steps = store.getState().past.length
+    convertUnits(store, [panel], 'scale', SCREEN)
+    expect(store.getState().past).toHaveLength(steps + 1)
+    expect(store.getState().document.nodes[button].states).toEqual({
+      hover: { Rotation: 2 },
+      pressed: { Size: { xs: 0.275, xo: 0, ys: 0.1, yo: 0 } },
+    })
+  })
 })
