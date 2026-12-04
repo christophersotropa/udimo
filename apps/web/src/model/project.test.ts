@@ -364,4 +364,37 @@ describe('logic graphs in project files', () => {
     twoOut.document.logic.wires.push({ id: 'extra', from: 'g1', to: 'g3' })
     expectRejected(JSON.stringify(twoOut), 'broken wire')
   })
+
+  it('keep graph node settings', () => {
+    const { doc, buy } = withGraph()
+    const logic = structuredClone(doc.logic!)
+    logic.nodes.g2 = { ...logic.nodes.g2, kind: 'Tween' }
+    logic.nodes.g2.settings = {
+      property: 'Size',
+      value: { xs: 1, xo: 0, ys: 1, yo: 0 },
+      seconds: 0.5,
+      easingStyle: 'Back',
+      waitToFinish: true,
+    }
+    logic.nodes.g3 = { ...logic.nodes.g3, kind: 'SetText', element: buy }
+    logic.nodes.g3.settings = { text: 'Thanks!' }
+    const withSettings = { ...doc, logic }
+    expect(parseProject(serializeProject(withSettings))).toEqual(withSettings)
+  })
+
+  it('drop a property they don’t know, and reject broken settings', () => {
+    const { doc } = withGraph()
+    const data = fileOf(doc)
+    data.document.logic.nodes.g2.kind = 'SetProperty'
+    data.document.logic.nodes.g2.settings = { property: 'Sparkle', value: 3 }
+    const { logic } = parseProject(JSON.stringify(data))
+    expect(logic!.nodes.g2.settings).toEqual({})
+
+    data.document.logic.nodes.g2.settings = { property: 'Size', value: 3 }
+    expectRejected(JSON.stringify(data), 'broken node')
+    data.document.logic.nodes.g2.settings = { seconds: -1 }
+    expectRejected(JSON.stringify(data), 'broken node')
+    data.document.logic.nodes.g2.settings = { easingStyle: 'Wobbly' }
+    expectRejected(JSON.stringify(data), 'broken node')
+  })
 })

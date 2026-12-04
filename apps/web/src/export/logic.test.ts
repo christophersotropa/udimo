@@ -203,8 +203,106 @@ describe('leftOutReason', () => {
       'nothing happens after it yet; wire an action after it',
     )
     expect(why('g5')).toBe('no event leads to it yet; wire one to it')
-    expect(why('g6')).toBe('it needs a button')
+    expect(why('g6')).toBe('it needs a button (TextButton or ImageButton)')
     // g1 has no usable action after it either (they're left out).
     expect(compiled).toBeNull()
+  })
+})
+
+describe('the text, property, tween and wait actions', () => {
+  it('sets text, properties, and waits', () => {
+    const { doc, buy, window } = shopDocument()
+    const logic = chain(
+      ['Activated', buy],
+      ['SetText', buy],
+      ['Wait', null],
+      ['SetProperty', window],
+    )
+    logic.nodes.g2.settings = { text: 'Bought "it"!' }
+    logic.nodes.g3.settings = { seconds: 0.5 }
+    logic.nodes.g4.settings = {
+      property: 'BackgroundColor3',
+      value: { r: 1, g: 0, b: 0 },
+    }
+    const source = logicScriptSource(withLogic(doc, logic))!
+    expect(source).toContain(
+      [
+        'buyButton.Activated:Connect(function()',
+        '\tbuyButton.Text = "Bought \\"it\\"!"',
+        '\ttask.wait(0.5)',
+        '\tshopWindow.BackgroundColor3 = Color3.fromRGB(255, 0, 0)',
+        'end)',
+      ].join('\n'),
+    )
+    expect(source).not.toContain('TweenService')
+  })
+
+  it('tweens with TweenService, fetched once at the top', () => {
+    const { doc, buy, window } = shopDocument()
+    const logic = chain(
+      ['Activated', buy],
+      ['Tween', window],
+      ['Tween', window],
+    )
+    logic.nodes.g2.settings = {
+      property: 'Position',
+      value: { xs: 0.5, xo: 10.4, ys: 0, yo: 0 },
+    }
+    logic.nodes.g3.settings = {
+      property: 'BackgroundTransparency',
+      value: 1,
+      seconds: 2,
+      easingStyle: 'Linear',
+      easingDirection: 'In',
+      waitToFinish: true,
+    }
+    const source = logicScriptSource(withLogic(doc, logic))!
+    expect(source).toContain(
+      [
+        '',
+        'local TweenService = game:GetService("TweenService")',
+        'local gui = script.Parent',
+      ].join('\n'),
+    )
+    expect(source).toContain(
+      [
+        '\tTweenService:Create(shopWindow, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {',
+        '\t\tPosition = UDim2.new(0.5, 10, 0, 0),',
+        '\t}):Play()',
+        '\tlocal tween = TweenService:Create(shopWindow, TweenInfo.new(2, Enum.EasingStyle.Linear, Enum.EasingDirection.In), {',
+        '\t\tBackgroundTransparency = 1,',
+        '\t})',
+        '\ttween:Play()',
+        '\ttween.Completed:Wait() -- until it finishes',
+      ].join('\n'),
+    )
+  })
+
+  it('leaves out a property action with no property, and says why', () => {
+    const { doc, buy, window } = shopDocument()
+    const graph = chain(
+      ['Activated', buy],
+      ['SetProperty', window],
+      ['Show', window],
+    )
+    const withGraph = withLogic(doc, graph)
+    const compiled = compileLogic(withGraph)!
+    expect(compiled.source).not.toContain('shopWindow.undefined')
+    expect(leftOutReason(withGraph, compiled, 'g2')).toBe(
+      'it has no property picked yet',
+    )
+    expect(compiled.source).toContain('\tshopWindow.Visible = true')
+  })
+
+  it('keeps the script’s own names free of element variables', () => {
+    const { store, doc, buy } = shopDocument()
+    const { addNode, renameNode } = store.getState()
+    const task = addNode(doc.rootId, 'Frame')
+    renameNode(task, 'task')
+    const logic = chain(['Activated', buy], ['Hide', task])
+    const source = logicScriptSource(
+      withLogic(store.getState().document, logic),
+    )!
+    expect(source).toContain('local task2 = gui:WaitForChild("task")')
   })
 })

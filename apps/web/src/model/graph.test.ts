@@ -7,6 +7,7 @@ import {
   elementProblem,
   kindFits,
   type LogicGraph,
+  settingsProblem,
   lostReferences,
   searchGraphKinds,
 } from './graph.ts'
@@ -99,7 +100,7 @@ describe('searchGraphKinds', () => {
   it('lists everything, events first', () => {
     const kinds = searchGraphKinds('')
     expect(kinds.slice(0, 3)).toEqual(['Activated', 'MouseEnter', 'MouseLeave'])
-    expect(kinds).toHaveLength(6)
+    expect(kinds).toHaveLength(10)
   })
 
   it('matches titles, hints and Roblox names', () => {
@@ -113,6 +114,10 @@ describe('searchGraphKinds', () => {
       'Show',
       'Hide',
       'ToggleVisible',
+      'SetText',
+      'SetProperty',
+      'Tween',
+      'Wait',
     ])
   })
 
@@ -179,5 +184,36 @@ describe('lostReferences', () => {
     ])
     // Undoing brings them back: nothing is lost going that way.
     expect(lostReferences(after, before)).toEqual([])
+  })
+})
+
+describe('the new action kinds', () => {
+  it('fit the elements they need', () => {
+    const { doc, shop, buy } = shopDocument()
+    // Set text takes a text element; Wait takes none at all.
+    expect(kindFits(doc, 'SetText', buy)).toBe(true)
+    expect(kindFits(doc, 'SetText', shop)).toBe(false)
+    expect(kindFits(doc, 'Wait', shop)).toBe(false)
+    expect(elementChoices(doc, 'SetText')).toEqual([buy])
+  })
+
+  it('treat Wait as needing no element', () => {
+    const { doc } = shopDocument()
+    const graph = chain(['Wait', null])
+    expect(elementProblem(doc, graph.nodes.g1)).toBeNull()
+  })
+
+  it('need a property their element has', () => {
+    const { doc, shop, buy } = shopDocument()
+    const graph = chain(['Tween', shop], ['SetProperty', shop], ['Tween', buy])
+    expect(settingsProblem(doc, graph.nodes.g1)).toBe(
+      'it has no property picked yet',
+    )
+    graph.nodes.g2.settings = { property: 'TextColor3' }
+    expect(settingsProblem(doc, graph.nodes.g2)).toBe(
+      'a Frame has no TextColor3',
+    )
+    graph.nodes.g3.settings = { property: 'TextColor3' }
+    expect(settingsProblem(doc, graph.nodes.g3)).toBeNull()
   })
 })

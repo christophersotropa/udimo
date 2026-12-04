@@ -26,8 +26,10 @@ import {
   type GraphNodeId,
   isEvent,
   type LogicGraph,
+  type NodeSettings,
   type Wire,
 } from './graph.ts'
+import { isLogicProperty, isValueOf } from './logicProperties.ts'
 import { isSafeImageDataUrl, withUsedImagesOnly } from './previewImages.ts'
 import type {
   ClassName,
@@ -413,6 +415,50 @@ function readImages(value: unknown): Record<string, PreviewImage> {
   return images
 }
 
+// A graph node's settings (NodeSettings), each checked; anything the wrong
+// shape fails the file. A property this version doesn't know (maybe from
+// a newer Udimo) is dropped with its value, so the node asks for one.
+function readNodeSettings(value: unknown): NodeSettings | undefined {
+  if (value === undefined) return undefined
+  const broken = () => fail('The logic graph has a broken node.')
+  if (!isRecord(value)) broken()
+  const v = value as JsonRecord
+  const settings: NodeSettings = {}
+  if (v.text !== undefined) {
+    if (!isString(v.text)) broken()
+    settings.text = v.text as string
+  }
+  if (v.property !== undefined && v.property !== null) {
+    if (!isString(v.property)) broken()
+    const property = v.property as string
+    if (isLogicProperty(property)) {
+      settings.property = property
+      if (v.value !== undefined) {
+        if (!isValueOf(property, v.value)) broken()
+        settings.value = v.value as NodeSettings['value']
+      }
+    }
+  }
+  if (v.seconds !== undefined) {
+    if (!isNonNegative(v.seconds)) broken()
+    settings.seconds = v.seconds as number
+  }
+  if (v.easingStyle !== undefined) {
+    if (!isOneOf(EASING_STYLE)(v.easingStyle)) broken()
+    settings.easingStyle = v.easingStyle as NodeSettings['easingStyle']
+  }
+  if (v.easingDirection !== undefined) {
+    if (!isOneOf(EASING_DIRECTION)(v.easingDirection)) broken()
+    settings.easingDirection =
+      v.easingDirection as NodeSettings['easingDirection']
+  }
+  if (v.waitToFinish !== undefined) {
+    if (!isBoolean(v.waitToFinish)) broken()
+    settings.waitToFinish = v.waitToFinish as boolean
+  }
+  return settings
+}
+
 // The logic graph (model/graph.ts), checked like the elements. Graph nodes
 // of a kind this version doesn't know (maybe from a newer file) are
 // skipped with their wires, so the rest still opens. An element that's
@@ -445,15 +491,22 @@ function readLogic(
       skipped.add(id)
       continue
     }
+    const kind = raw.kind as GraphNode['kind']
     const element = raw.element as string | null
     const at = raw.at as { x: number; y: number }
     graphNodes[id] = {
       id,
-      kind: raw.kind as GraphNode['kind'],
+      kind,
       at: { x: at.x, y: at.y },
       element:
-        element !== null && Object.hasOwn(nodes, element) ? element : null,
+        element !== null &&
+        GRAPH_NODE_KINDS[kind].elements !== 'none' &&
+        Object.hasOwn(nodes, element)
+          ? element
+          : null,
     }
+    const settings = readNodeSettings(raw.settings)
+    if (settings) graphNodes[id].settings = settings
   }
 
   const wires: Wire[] = []

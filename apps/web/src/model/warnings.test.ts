@@ -334,6 +334,29 @@ describe('exportWarnings', () => {
       ])
     })
 
+    it('says when a property action has a property its element lacks', () => {
+      const { store, id } = setup('Frame')
+      const doc = store.getState().document
+      const warnings = exportWarnings({
+        ...doc,
+        logic: {
+          nodes: {
+            g1: {
+              id: 'g1',
+              kind: 'Tween',
+              at: { x: 0, y: 0 },
+              element: id,
+              settings: { property: 'TextColor3' },
+            },
+          },
+          wires: [],
+        },
+      })
+      expect(messages(warnings)).toEqual([
+        '“Tween” in the logic graph: a Frame has no TextColor3; it’s left out of the script',
+      ])
+    })
+
     it('says when an event needs a button', () => {
       const { store, id } = setup('Frame')
       const doc = store.getState().document

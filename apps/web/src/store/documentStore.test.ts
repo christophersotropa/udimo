@@ -550,4 +550,43 @@ describe('the logic graph', () => {
     s().undo()
     expect(s().document.nodes[frame]).toBeDefined()
   })
+
+  it('changes a node’s settings, one undo step, none if nothing changes', () => {
+    const { s } = setup()
+    const wait = s().addGraphNode('Wait', { x: 0, y: 200 })
+    const steps = s().past.length
+    s().updateGraphNodeSettings(wait, { seconds: 2 })
+    expect(s().document.logic!.nodes[wait].settings).toEqual({ seconds: 2 })
+    expect(s().past).toHaveLength(steps + 1)
+    s().updateGraphNodeSettings(wait, { seconds: 2 })
+    expect(s().past).toHaveLength(steps + 1)
+  })
+
+  it('starts a picked property at the element’s current value', () => {
+    const { s } = setup()
+    const frame = s().addNode(s().document.rootId, 'Frame', {
+      Position: { xs: 0.5, xo: 0, ys: 0.5, yo: 0 },
+    })
+    const tween = s().addGraphNode('Tween', { x: 0, y: 200 }, frame)
+    s().setGraphNodeProperty(tween, 'Position')
+    expect(s().document.logic!.nodes[tween].settings).toEqual({
+      property: 'Position',
+      value: { xs: 0.5, xo: 0, ys: 0.5, yo: 0 },
+    })
+  })
+
+  it('clears a property the new element doesn’t have', () => {
+    const { s } = setup()
+    const root = s().document.rootId
+    const label = s().addNode(root, 'TextLabel')
+    const frame = s().addNode(root, 'Frame')
+    const set = s().addGraphNode('SetProperty', { x: 0, y: 200 }, label)
+    s().setGraphNodeProperty(set, 'TextColor3')
+    s().setGraphNodeElement(set, frame)
+    expect(s().document.logic!.nodes[set].settings).toEqual({ property: null })
+    // A property every element has stays.
+    s().setGraphNodeProperty(set, 'Rotation')
+    s().setGraphNodeElement(set, label)
+    expect(s().document.logic!.nodes[set].settings?.property).toBe('Rotation')
+  })
 })

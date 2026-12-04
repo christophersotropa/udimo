@@ -8,8 +8,16 @@ import {
   canTarget,
   type GraphNodeId,
   type GraphNodeKind,
+  type NodeSettings,
+  settingsOf,
+  usesProperty,
   type WireId,
 } from '../model/graph.ts'
+import {
+  type LogicPropertyName,
+  propertyFits,
+  startingValue,
+} from '../model/logicProperties.ts'
 import { LAYOUT_MODIFIERS } from '../model/modifiers.ts'
 import { isInside } from '../model/tree.ts'
 import type {
@@ -111,6 +119,12 @@ export type DocumentState = {
   // false (and changes nothing) if the node can't use that element (see
   // canTarget in model/graph.ts).
   setGraphNodeElement: (id: GraphNodeId, element: NodeId) => boolean
+  // Changes some of a graph node's settings (see NodeSettings), merged
+  // into the ones it has. No undo step if nothing changes.
+  updateGraphNodeSettings: (id: GraphNodeId, settings: NodeSettings) => void
+  // Picks the property a SetProperty or Tween node changes. Its value
+  // starts as the element's current one (see startingValue).
+  setGraphNodeProperty: (id: GraphNodeId, property: LogicPropertyName) => void
 }
 
 // How many undo steps to keep. Old versions share every unchanged node with
@@ -473,9 +487,50 @@ export function createDocumentStore(
           // Already that element: no undo step.
           if (node.element === element) return true
           change((doc) => {
-            doc.logic!.nodes[id].element = element
+            const target = doc.logic!.nodes[id]
+            target.element = element
+            // A property the new element doesn't have (TextColor3 on a
+            // Frame) is cleared, so the node asks for another.
+            const { property } = settingsOf(target)
+            if (
+              usesProperty(target.kind) &&
+              property !== null &&
+              !propertyFits(doc.nodes[element].className, property)
+            ) {
+              target.settings = { ...target.settings, property: null }
+              delete target.settings.value
+            }
           })
           return true
+        },
+
+        updateGraphNodeSettings: (id, settings) => {
+          const node = get().document.logic?.nodes[id]
+          if (!node) return
+          const before = node.settings ?? {}
+          const changed = (
+            Object.keys(settings) as (keyof NodeSettings)[]
+          ).some(
+            (key) =>
+              JSON.stringify(before[key]) !== JSON.stringify(settings[key]),
+          )
+          if (!changed) return
+          change((doc) => {
+            const target = doc.logic!.nodes[id]
+            target.settings = { ...target.settings, ...settings }
+          })
+        },
+
+        setGraphNodeProperty: (id, property) => {
+          const { document, updateGraphNodeSettings } = get()
+          const node = document.logic?.nodes[id]
+          if (!node || !usesProperty(node.kind)) return
+          if (settingsOf(node).property === property) return
+          const element = node.element ? document.nodes[node.element] : null
+          updateGraphNodeSettings(id, {
+            property,
+            value: startingValue(property, element ?? null),
+          })
         },
       }
     }),
