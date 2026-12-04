@@ -76,6 +76,7 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
   - **The node canvas uses React Flow** (`@xyflow/react`, MIT), from build 60.
   - **The graph editor sits behind a Design / Logic switch in the top bar** (to be reviewed once it's in use).
   - **Intuitive but professional.** Wires show the order things happen in; each node's settings live inside it. Value wires only come with logic (build 64).
+  - **Element references are by id** (build 61). Renaming or moving an element can't break the graph: the node follows it, and the script finds it by its new name at export. What can break it is a rename that gives two siblings the same name, so that's an export warning when the graph uses one. Deleting an element leaves its graph nodes marked "Element deleted" (undo brings it back), with a status bar notice and an export warning.
 - Interaction presets later, as ready-made graphs: this button opens that frame, tabs, toggles, close buttons
 - Hover and press states
 - Tween animations on a simple timeline (TweenService)

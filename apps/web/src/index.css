@@ -202,3 +202,14 @@ dialog::backdrop {
   border-color: var(--color-select);
   background-color: var(--color-select);
 }
+/* A graph node with an element from the Explorer dragged over it
+   (LogicEditor): outlined in the selection blue if it can use it, red if
+   it can't. */
+.logic-graph .react-flow__node.element-drop-ok > div {
+  outline: 2px solid var(--color-select);
+  outline-offset: 2px;
+}
+.logic-graph .react-flow__node.element-drop-no > div {
+  outline: 2px solid var(--color-danger);
+  outline-offset: 2px;
+}

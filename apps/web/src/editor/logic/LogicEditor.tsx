@@ -11,23 +11,44 @@ import {
   ReactFlow,
   ReactFlowProvider,
   SelectionMode,
+  useNodesInitialized,
   useReactFlow,
   type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   canConnect,
+  elementProblem,
+  GRAPH_NODE_KINDS,
   type GraphNodeId,
   type GraphNodeKind,
+  kindFits,
   type LogicGraph,
 } from '../../model/graph.ts'
-import type { NodeId, UiNode } from '../../model/types.ts'
+import type { NodeId, UiDocument } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import {
+  ELEMENT_DROP_ATTRIBUTE,
+  type ElementDrag,
+  setElementDropHandler,
+  useElementDrag,
+} from '../../store/elementDrag.ts'
+import { type GraphReveal, useViewStore } from '../../store/viewStore.ts'
+import { ClassIcon } from '../panels/ClassIcon.tsx'
 import { PlusIcon } from '../panels/icons.tsx'
 import { Button } from '../ui/Button.tsx'
 import { AddNodeMenu } from './AddNodeMenu.tsx'
+import { ElementPicker } from './ElementPicker.tsx'
 import { type GraphFlowNode, GraphNodeView } from './GraphNodeView.tsx'
+import { PickElementContext } from './pickElement.ts'
 
 // The Logic side of the editor: the logic graph (model/graph.ts), drawn
 // and edited with React Flow (@xyflow/react), a library for node editors
@@ -40,10 +61,15 @@ import { type GraphFlowNode, GraphNodeView } from './GraphNodeView.tsx'
 
 const NODE_TYPES = { graph: GraphNodeView }
 const EMPTY_GRAPH: LogicGraph = { nodes: {}, wires: [] }
+// A graph node's size on the graph (GraphNodeView: w-52, two 32px rows).
+const NODE_SIZE = { width: 208, height: 64 }
 
 // Where you'd panned and zoomed to, kept while you're on the Design side
 // so coming back finds the graph as you left it. (null: fit it to view.)
 let savedViewport: Viewport | null = null
+// The last "show this graph node" request dealt with (see useViewStore's
+// revealGraphNode), so one isn't dealt with again when the graph reopens.
+let shownReveal: GraphReveal | null = null
 
 export default function LogicEditor() {
   // useReactFlow (below) needs to be inside a ReactFlowProvider.
@@ -55,32 +81,39 @@ export default function LogicEditor() {
 }
 
 // The open "Add node" menu: where it is on the page, where the new node
-// goes on the graph, and the node to wire it after (a wire dragged into
-// empty space), if any.
+// goes on the graph, the node to wire it after (a wire dragged into empty
+// space) and the element it will use (one dropped from the Explorer), if
+// any.
 type MenuState = {
   x: number
   y: number
   at: { x: number; y: number }
   after: GraphNodeId | null
+  element: NodeId | null
 }
 
+// The open element picker: which graph node it's for, and where it is.
+type PickerState = { id: GraphNodeId; x: number; y: number }
+
 function LogicCanvas() {
-  const graph = useDocumentStore((state) => state.document.logic) ?? EMPTY_GRAPH
-  const elements = useDocumentStore((state) => state.document.nodes)
+  const doc = useDocumentStore((state) => state.document)
+  const graph = doc.logic ?? EMPTY_GRAPH
   const store = useDocumentStore.getState
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, setCenter } = useReactFlow()
   const paneRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
+  const [picker, setPicker] = useState<PickerState | null>(null)
 
-  // React Flow's copy of the graph nodes. Rebuilt whenever the store's
-  // graph (or an element's name) changes, keeping what only React Flow
-  // knows. (Adjusting state while rendering, as the Explorer does for the
-  // selection: see "You Might Not Need an Effect" in React's docs.)
-  const [nodes, setNodes] = useState(() => toFlowNodes(graph, elements, []))
-  const [synced, setSynced] = useState({ graph, elements })
-  if (synced.graph !== graph || synced.elements !== elements) {
-    setSynced({ graph, elements })
-    setNodes((previous) => toFlowNodes(graph, elements, previous))
+  // React Flow's copy of the graph nodes. Rebuilt whenever the document
+  // changes (the graph, or an element a graph node uses), keeping what
+  // only React Flow knows. (Adjusting state while rendering, as the
+  // Explorer does for the selection: see "You Might Not Need an Effect"
+  // in React's docs.)
+  const [nodes, setNodes] = useState(() => toFlowNodes(doc, []))
+  const [synced, setSynced] = useState(doc)
+  if (synced !== doc) {
+    setSynced(doc)
+    setNodes((previous) => toFlowNodes(doc, previous))
   }
 
   // Wires: only their selection is React Flow's.
@@ -131,11 +164,68 @@ function LogicCanvas() {
 
   // Opens the Add node menu at a point on the page.
   const openMenu = useCallback(
-    (x: number, y: number, after: GraphNodeId | null = null) => {
-      setMenu({ x, y, at: screenToFlowPosition({ x, y }), after })
+    (
+      x: number,
+      y: number,
+      after: GraphNodeId | null = null,
+      element: NodeId | null = null,
+    ) => {
+      setMenu({ x, y, at: screenToFlowPosition({ x, y }), after, element })
     },
     [screenToFlowPosition],
   )
+
+  // A graph node's element row was clicked: open the picker below it.
+  const pickElement = useCallback((id: GraphNodeId, anchor: DOMRect) => {
+    setPicker({ id, x: anchor.left, y: anchor.bottom + 4 })
+  }, [])
+
+  // An element dragged in from the Explorer (store/elementDrag.ts). While
+  // it's over the graph: what's under the pointer, and what a drop would
+  // do, for the label beside the pointer and the node's outline.
+  const drag = useElementDrag((state) => state.drag)
+  const dropping = useMemo(() => drag && dropPreview(doc, drag), [doc, drag])
+  // Let go: use it on the graph node under the pointer, or on empty graph
+  // open the Add node menu with only the kinds that can use it. An effect
+  // event: the handler is set once, but always sees the latest of
+  // everything.
+  const onElementDrop = useEffectEvent((drop: ElementDrag) => {
+    const preview = dropPreview(store().document, drop)
+    if (preview.node && preview.ok) {
+      store().setGraphNodeElement(preview.node, drop.id)
+    } else if (preview.node) {
+      useViewStore.getState().showNotice(preview.label)
+    } else if (preview.ok) {
+      openMenu(drop.x, drop.y, null, drop.id)
+    }
+  })
+  useEffect(() => setElementDropHandler((drop) => onElementDrop(drop)), [])
+
+  // A request to show a graph node (an export warning's "Show"): select it
+  // (while rendering, as above), then pan to it once the nodes have been
+  // measured (React Flow can't place the view before that).
+  const reveal = useViewStore((state) => state.graphReveal)
+  const revealPending = reveal !== null && reveal !== shownReveal
+  const [selectedFor, setSelectedFor] = useState<GraphReveal | null>(null)
+  if (revealPending && selectedFor !== reveal) {
+    setSelectedFor(reveal)
+    setNodes((previous) =>
+      previous.map((node) => ({ ...node, selected: node.id === reveal.id })),
+    )
+    setSelectedWires(new Set())
+  }
+  const initialized = useNodesInitialized()
+  useEffect(() => {
+    if (!revealPending || !initialized) return
+    shownReveal = reveal
+    const target = store().document.logic?.nodes[reveal.id]
+    if (!target) return
+    void setCenter(
+      target.at.x + NODE_SIZE.width / 2,
+      target.at.y + NODE_SIZE.height / 2,
+      { zoom: 1, duration: 250 },
+    )
+  }, [reveal, revealPending, initialized, setCenter, store])
 
   // A wire let go of in empty space: offer the actions that could follow,
   // and wire the one you pick after where the wire started (a quick way
@@ -157,7 +247,11 @@ function LogicCanvas() {
     const { beginGroup, endGroup, addGraphNode, connectGraphNodes } = store()
     beginGroup()
     // Centred on the point down the side (its handles are mid-height).
-    const id = addGraphNode(kind, { x: menu.at.x, y: menu.at.y - 32 })
+    const id = addGraphNode(
+      kind,
+      { x: menu.at.x, y: menu.at.y - NODE_SIZE.height / 2 },
+      menu.element,
+    )
     if (menu.after) connectGraphNodes(menu.after, id)
     endGroup()
     setMenu(null)
@@ -170,84 +264,134 @@ function LogicCanvas() {
     const box = button.getBoundingClientRect()
     if (!pane) return
     const middle = screenToFlowPosition({
-      x: pane.left + pane.width / 2 - 104, // half a node's width
+      x: pane.left + pane.width / 2 - NODE_SIZE.width / 2,
       y: pane.top + pane.height / 2,
     })
-    setMenu({ x: box.left, y: box.bottom + 4, at: middle, after: null })
+    setMenu({
+      x: box.left,
+      y: box.bottom + 4,
+      at: middle,
+      after: null,
+      element: null,
+    })
   }
 
+  // With an element from the Explorer: only the kinds that can use it.
+  const menuElement = menu?.element ?? null
+  const menuFits = useMemo(
+    () =>
+      menuElement === null
+        ? undefined
+        : (kind: GraphNodeKind) =>
+            kindFits(store().document, kind, menuElement),
+    [menuElement, store],
+  )
+
+  // The graph node a dragged element is over gets an outline: blue if it
+  // can use it, red if not. (A class on React Flow's own node wrapper.)
+  const shownNodes = useMemo(
+    () =>
+      dropping?.node
+        ? nodes.map((node) =>
+            node.id === dropping.node
+              ? {
+                  ...node,
+                  className: dropping.ok
+                    ? 'element-drop-ok'
+                    : 'element-drop-no',
+                }
+              : node,
+          )
+        : nodes,
+    [nodes, dropping],
+  )
+
   const isEmpty = nodes.length === 0
+  const pickerNode = picker ? graph.nodes[picker.id] : undefined
 
   return (
-    <div ref={paneRef} className="logic-graph relative min-h-0 min-w-0">
-      <ReactFlow<GraphFlowNode, Edge>
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onDelete={({ nodes: gone, edges: cut }) =>
-          store().deleteGraphItems(
-            gone.map((node) => node.id),
-            cut.map((edge) => edge.id),
-          )
-        }
-        isValidConnection={(c) =>
-          canConnect(store().document.logic ?? EMPTY_GRAPH, c.source, c.target)
-        }
-        onConnect={(c: Connection) =>
-          store().connectGraphNodes(c.source, c.target)
-        }
-        onConnectEnd={onConnectEnd}
-        // A drag is many small moves: make it one undo step.
-        onNodeDragStart={() => store().beginGroup()}
-        onNodeDragStop={() => store().endGroup()}
-        onSelectionDragStart={() => store().beginGroup()}
-        onSelectionDragStop={() => store().endGroup()}
-        onPaneContextMenu={(event) => {
-          event.preventDefault()
-          openMenu(event.clientX, event.clientY)
-        }}
-        onNodeContextMenu={(event) => event.preventDefault()}
-        onEdgeContextMenu={(event) => event.preventDefault()}
-        // Like the Design canvas: drag across empty space to select (a node
-        // the box touches counts), scroll or hold Space to pan, pinch or
-        // ⌘-scroll to zoom. Delete or Backspace removes the selection.
-        selectionOnDrag
-        selectionMode={SelectionMode.Partial}
-        panOnDrag={[1]}
-        panOnScroll
-        zoomOnDoubleClick={false}
-        deleteKeyCode={['Backspace', 'Delete']}
-        forceColorMode="dark"
-        minZoom={0.25}
-        maxZoom={2}
-        defaultViewport={savedViewport ?? undefined}
-        fitView={savedViewport === null}
-        fitViewOptions={{ maxZoom: 1, padding: 0.3 }}
-        onMoveEnd={(_, viewport) => {
-          savedViewport = viewport
-        }}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-        <Controls showInteractive={false} position="bottom-left" />
-        <Panel position="top-left">
-          <Button
-            icon={<PlusIcon size={14} />}
-            onClick={(event) => openMenuFromButton(event.currentTarget)}
-          >
-            Add node
-          </Button>
-        </Panel>
-        {!isEmpty && (
-          <Panel
-            position="bottom-center"
-            className="text-note text-muted select-none"
-          >
-            Right-click to add · drag from a dot to wire · ⌫ to delete
+    <div
+      ref={paneRef}
+      className="logic-graph relative min-h-0 min-w-0"
+      {...{ [ELEMENT_DROP_ATTRIBUTE]: '' }}
+    >
+      <PickElementContext value={pickElement}>
+        <ReactFlow<GraphFlowNode, Edge>
+          nodes={shownNodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onDelete={({ nodes: gone, edges: cut }) =>
+            store().deleteGraphItems(
+              gone.map((node) => node.id),
+              cut.map((edge) => edge.id),
+            )
+          }
+          isValidConnection={(c) =>
+            canConnect(
+              store().document.logic ?? EMPTY_GRAPH,
+              c.source,
+              c.target,
+            )
+          }
+          onConnect={(c: Connection) =>
+            store().connectGraphNodes(c.source, c.target)
+          }
+          onConnectEnd={onConnectEnd}
+          // A drag is many small moves: make it one undo step.
+          onNodeDragStart={() => store().beginGroup()}
+          onNodeDragStop={() => store().endGroup()}
+          onSelectionDragStart={() => store().beginGroup()}
+          onSelectionDragStop={() => store().endGroup()}
+          onPaneContextMenu={(event) => {
+            event.preventDefault()
+            openMenu(event.clientX, event.clientY)
+          }}
+          onNodeContextMenu={(event) => event.preventDefault()}
+          onEdgeContextMenu={(event) => event.preventDefault()}
+          // Like the Design canvas: drag across empty space to select (a node
+          // the box touches counts), scroll or hold Space to pan, pinch or
+          // ⌘-scroll to zoom. Delete or Backspace removes the selection.
+          selectionOnDrag
+          selectionMode={SelectionMode.Partial}
+          panOnDrag={[1]}
+          panOnScroll
+          zoomOnDoubleClick={false}
+          deleteKeyCode={['Backspace', 'Delete']}
+          forceColorMode="dark"
+          minZoom={0.25}
+          maxZoom={2}
+          defaultViewport={savedViewport ?? undefined}
+          // Fit everything in view the first time, unless it opened to show
+          // one graph node (the reveal above places the view).
+          fitView={savedViewport === null && !revealPending}
+          fitViewOptions={{ maxZoom: 1, padding: 0.3 }}
+          onMoveEnd={(_, viewport) => {
+            savedViewport = viewport
+          }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+          <Controls showInteractive={false} position="bottom-left" />
+          <Panel position="top-left">
+            <Button
+              icon={<PlusIcon size={14} />}
+              onClick={(event) => openMenuFromButton(event.currentTarget)}
+            >
+              Add node
+            </Button>
           </Panel>
-        )}
-      </ReactFlow>
+          {!isEmpty && (
+            <Panel
+              position="bottom-center"
+              className="text-note whitespace-nowrap text-muted select-none"
+            >
+              Right-click to add · drag from a dot to wire · drag elements in
+              from the Explorer · ⌫ to delete
+            </Panel>
+          )}
+        </ReactFlow>
+      </PickElementContext>
 
       {/* With nothing yet, say what the graph is for and how to start. */}
       {isEmpty && (
@@ -257,8 +401,8 @@ function LogicCanvas() {
             <p className="mt-1.5 text-body text-muted">
               Start with an event, like{' '}
               <span className="text-ink">When pressed</span>, then wire what
-              should happen after it. Right-click anywhere to add one. It
-              exports as a LocalScript.
+              should happen after it. Right-click anywhere to add one, or drag
+              an element in from the Explorer. It exports as a LocalScript.
             </p>
           </div>
         </div>
@@ -269,39 +413,111 @@ function LogicCanvas() {
           x={menu.x}
           y={menu.y}
           actionsOnly={menu.after !== null}
+          fits={menuFits}
+          note={
+            menu.element && doc.nodes[menu.element]
+              ? `Uses ${doc.nodes[menu.element].name}`
+              : undefined
+          }
           onPick={addNode}
           onClose={() => setMenu(null)}
         />
       )}
+
+      {picker && pickerNode && (
+        <ElementPicker
+          x={picker.x}
+          y={picker.y}
+          graphNode={pickerNode}
+          onPick={(element) => {
+            store().setGraphNodeElement(picker.id, element)
+            setPicker(null)
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
+
+      {/* Beside the pointer while an element is dragged in: what it is,
+          and what letting go would do. */}
+      {drag && dropping && doc.nodes[drag.id] && (
+        <div
+          className="pointer-events-none fixed z-50 flex max-w-64 flex-col rounded-md bg-raised px-2.5 py-1.5 shadow-[0_8px_24px_rgb(0_0_0/0.5)] ring-1 ring-line"
+          style={{ left: drag.x + 14, top: drag.y + 12 }}
+        >
+          <span className="flex items-center gap-2 text-body text-ink">
+            <ClassIcon className={doc.nodes[drag.id].className} />
+            <span className="truncate">{doc.nodes[drag.id].name}</span>
+          </span>
+          <span
+            className={`text-note ${dropping.ok ? 'text-muted' : 'text-warn'}`}
+          >
+            {dropping.label}
+          </span>
+        </div>
+      )}
     </div>
   )
+}
+
+// What dropping an element at a point on the page would do: use it on the
+// graph node there (`node`), or, on empty graph, add a node with it.
+// `ok`: it would work. `label`: says what happens, or why it can't.
+function dropPreview(
+  doc: UiDocument,
+  drag: ElementDrag,
+): { node: GraphNodeId | null; ok: boolean; label: string } {
+  const hit = document.elementFromPoint(drag.x, drag.y)
+  const nodeId =
+    hit?.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? null
+  const graphNode = nodeId ? doc.logic?.nodes[nodeId] : undefined
+  if (graphNode) {
+    const { title, elements } = GRAPH_NODE_KINDS[graphNode.kind]
+    if (kindFits(doc, graphNode.kind, drag.id)) {
+      return { node: graphNode.id, ok: true, label: `Use on “${title}”` }
+    }
+    return {
+      node: graphNode.id,
+      ok: false,
+      label:
+        elements === 'buttons'
+          ? `“${title}” needs a button`
+          : `“${title}” can’t use the ScreenGui`,
+    }
+  }
+  const fitsSome = (Object.keys(GRAPH_NODE_KINDS) as GraphNodeKind[]).some(
+    (kind) => kindFits(doc, kind, drag.id),
+  )
+  return fitsSome
+    ? { node: null, ok: true, label: 'Drop to add a node that uses it' }
+    : { node: null, ok: false, label: 'The ScreenGui can’t be used here' }
 }
 
 // The store's graph nodes as React Flow nodes. Each keeps what React Flow
 // had found out about it (selected, measured size, mid-drag), and its old
 // `data` when nothing in it changed, so GraphNodeView's memo can skip it.
 function toFlowNodes(
-  graph: LogicGraph,
-  elements: Record<NodeId, UiNode>,
+  doc: UiDocument,
   previous: GraphFlowNode[],
 ): GraphFlowNode[] {
   const before = new Map(previous.map((node) => [node.id, node]))
-  return Object.values(graph.nodes).map((graphNode) => {
+  return Object.values(doc.logic?.nodes ?? {}).map((graphNode) => {
     const old = before.get(graphNode.id)
-    const found = graphNode.element ? elements[graphNode.element] : undefined
+    const found = graphNode.element ? doc.nodes[graphNode.element] : undefined
     const element = found
       ? { name: found.name, className: found.className }
       : null
+    const problem = elementProblem(doc, graphNode)
     const sameData =
       old &&
       old.data.graphNode === graphNode &&
       old.data.element?.name === element?.name &&
-      old.data.element?.className === element?.className
+      old.data.element?.className === element?.className &&
+      old.data.problem === problem
     return {
       id: graphNode.id,
       type: 'graph',
       position: graphNode.at,
-      data: sameData ? old.data : { graphNode, element },
+      data: sameData ? old.data : { graphNode, element, problem },
       selected: old?.selected ?? false,
       dragging: old?.dragging,
       measured: old?.measured,

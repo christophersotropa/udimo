@@ -135,11 +135,15 @@ function ExportContent({
   }
 
   // A check's link takes you to the problem: selects the element, and for
-  // device problems switches to that device first.
+  // device problems switches to that device first. A logic graph problem
+  // opens the Logic side at its graph node.
   function show(warning: Warning) {
     const device = warning.devices?.[warning.devices.length - 1]
     if (device) useViewStore.getState().setDevice(device)
     if (warning.nodeId) useDocumentStore.getState().select(warning.nodeId)
+    if (warning.graphNodeId) {
+      useViewStore.getState().revealGraphNode(warning.graphNodeId)
+    }
     onClose()
     // The dialog closes to show the problem, so say where the others went.
     const others = warnings.length - 1
@@ -435,7 +439,7 @@ function Checks({
                   {warning.message}
                 </span>
               </span>
-              {warning.nodeId && (
+              {(warning.nodeId || warning.graphNodeId) && (
                 <button
                   type="button"
                   onClick={() => onShow(warning)}

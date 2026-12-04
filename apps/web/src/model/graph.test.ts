@@ -3,10 +3,14 @@ import {
   canConnect,
   canTarget,
   chainFrom,
+  elementChoices,
+  elementProblem,
+  kindFits,
   type LogicGraph,
+  lostReferences,
   searchGraphKinds,
 } from './graph.ts'
-import { chain, shopDocument } from './testGraphs.ts'
+import { chain, shopDocument, withLogic } from './testGraphs.ts'
 
 describe('chainFrom', () => {
   it('follows the wires from an event, in order', () => {
@@ -110,5 +114,70 @@ describe('searchGraphKinds', () => {
       'Hide',
       'ToggleVisible',
     ])
+  })
+
+  it('lists only the kinds that can use a dropped element', () => {
+    const { doc, shop } = shopDocument()
+    const kinds = searchGraphKinds('', false, (kind) =>
+      kindFits(doc, kind, shop),
+    )
+    // A Frame can't be pressed, but can be hovered, shown or hidden.
+    expect(kinds).not.toContain('Activated')
+    expect(kinds).toContain('MouseEnter')
+    expect(kinds).toContain('Show')
+  })
+})
+
+describe('elementProblem', () => {
+  it('is null for a usable element', () => {
+    const { doc, buy } = shopDocument()
+    const graph = chain(['Activated', buy])
+    expect(elementProblem(doc, graph.nodes.g1)).toBeNull()
+  })
+
+  it('says when there’s no element, it was deleted, or it can’t be used', () => {
+    const { doc, shop } = shopDocument()
+    const graph = chain(
+      ['Show', null],
+      ['Hide', 'deleted'],
+      ['Activated', shop],
+    )
+    expect(elementProblem(doc, graph.nodes.g1)).toBe('none')
+    expect(elementProblem(doc, graph.nodes.g2)).toBe('deleted')
+    expect(elementProblem(doc, graph.nodes.g3)).toBe('unsuitable')
+  })
+})
+
+describe('elementChoices', () => {
+  it('lists what a kind can use, in Explorer order', () => {
+    const { doc, shop, buy, window } = shopDocument()
+    expect(elementChoices(doc, 'Show')).toEqual([shop, buy, window])
+    expect(elementChoices(doc, 'Activated')).toEqual([buy])
+  })
+
+  it('matches names and classes', () => {
+    const { doc, shop, window } = shopDocument()
+    expect(elementChoices(doc, 'Show', 'shop')).toEqual([shop, window])
+    expect(elementChoices(doc, 'Show', 'shop win')).toEqual([window])
+    expect(elementChoices(doc, 'Show', 'textbutton')).toHaveLength(1)
+  })
+})
+
+describe('lostReferences', () => {
+  it('finds graph nodes whose element an edit took away', () => {
+    const { doc, store, shop, buy, window } = shopDocument()
+    const before = withLogic(
+      doc,
+      chain(['Activated', buy], ['Show', window], ['Hide', shop]),
+    )
+    store.getState().loadDocument(before)
+    store.getState().deleteNode(shop) // and BuyButton inside it
+    const after = store.getState().document
+    expect(lostReferences(before, after).map((node) => node.id)).toEqual([
+      'g1',
+      'g3',
+    ])
+    // Undoing brings them back: nothing is lost going that way.
+    expect(lostReferences(after, before)).toEqual([])
   })
 })

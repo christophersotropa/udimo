@@ -8,6 +8,7 @@ import { PanelDropPreview } from '../editor/panels/PanelDropPreview.tsx'
 import { PanelResizer } from '../editor/panels/PanelResizer.tsx'
 import { lazy, Suspense, useState } from 'react'
 import { SmallScreenNotice } from '../editor/SmallScreenNotice.tsx'
+import { useLostReferenceNotice } from '../editor/useLostReferenceNotice.ts'
 import { useWindowSize } from '../editor/useWindowSize.ts'
 import { tooSmallForEditor } from '../editor/smallScreen.ts'
 import {
@@ -38,6 +39,7 @@ function App() {
   const [continued, setContinued] = useState(false)
   const covered = tooSmallForEditor(windowSize) && !continued
   useKeyboardShortcuts(!covered)
+  useLostReferenceNotice()
 
   return (
     <>

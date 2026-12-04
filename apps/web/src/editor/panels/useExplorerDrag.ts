@@ -13,6 +13,12 @@ import {
 } from '../../model/drop.ts'
 import type { NodeId } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import {
+  dropElement,
+  isOverElementDrop,
+  moveElementDrag,
+} from '../../store/elementDrag.ts'
+import { useViewStore } from '../../store/viewStore.ts'
 import { blockTextSelection } from '../ui/blockTextSelection.ts'
 
 // Dragging rows in the Explorer, so it looks like you're moving the row
@@ -21,6 +27,11 @@ import { blockTextSelection } from '../ui/blockTextSelection.ts'
 // it shifts sideways to the indent it would land at. Let go and it settles
 // into the gap; press Escape (or let go where it can't go) and everything
 // slides back.
+//
+// On the Logic side a row can also be dragged out onto the logic graph,
+// to use that element on a graph node: while the pointer is over the
+// graph, the rows go back in place and the graph shows what a drop would
+// do (see store/elementDrag.ts).
 //
 // It's built on pointer events rather than the browser's own drag-and-
 // drop, which can only show a see-through picture of the row. Rows are
@@ -63,6 +74,7 @@ type Session = {
   blockTop: number
   blockHeight: number
   target: DropTarget | null
+  overGraph: boolean // over the logic graph, not the Explorer
   unblock: () => void
   frame: number
   cleanup: () => void
@@ -91,6 +103,7 @@ export function useExplorerDrag(onDrop: (target: DropTarget) => void) {
     () => () => {
       session.current?.cleanup()
       clearTimeout(timer.current)
+      moveElementDrag(null)
     },
     [],
   )
@@ -185,6 +198,16 @@ export function useExplorerDrag(onDrop: (target: DropTarget) => void) {
   // Moves everything to match the pointer: the block follows it, the
   // other lines slide to open the gap.
   function layout(s: Session) {
+    // Over the graph: nothing would move in the Explorer, so everything
+    // sits where it was.
+    if (s.overGraph) {
+      s.target = null
+      setDropTarget(null)
+      s.block.style.transform = ''
+      s.block.style.translate = ''
+      s.lines.forEach((line) => (line.el.style.transform = ''))
+      return
+    }
     const target = findTarget(s)
     s.target = target
     setDropTarget((was) =>
@@ -216,7 +239,9 @@ export function useExplorerDrag(onDrop: (target: DropTarget) => void) {
   function tick() {
     const s = session.current
     if (!s?.started) return
-    const scroller = listRef.current?.closest<HTMLElement>('[data-scroll-area]')
+    const scroller = s.overGraph
+      ? null
+      : listRef.current?.closest<HTMLElement>('[data-scroll-area]')
     if (scroller) {
       const box = scroller.getBoundingClientRect()
       const speed = autoScrollSpeed(s.point.y, box.top, box.bottom)
@@ -282,6 +307,9 @@ export function useExplorerDrag(onDrop: (target: DropTarget) => void) {
     s.cleanup()
     session.current = null
     if (!s.started) return
+    // Let go over the graph: it gets the element. Otherwise it's done.
+    if (s.overGraph && drop) dropElement()
+    else moveElementDrag(null)
     s.unblock()
     cancelAnimationFrame(s.frame)
     setDropTarget(null)
@@ -354,6 +382,13 @@ export function useExplorerDrag(onDrop: (target: DropTarget) => void) {
         if (moved < DRAG_THRESHOLD) return
         begin(s)
       }
+      // Dragged onto the logic graph (only on the Logic side).
+      s.overGraph =
+        useViewStore.getState().mode === 'logic' &&
+        isOverElementDrop(e.clientX, e.clientY)
+      moveElementDrag(
+        s.overGraph ? { id: s.id, x: e.clientX, y: e.clientY } : null,
+      )
       layout(s)
     }
     const onUp = () => finish(true)
@@ -386,6 +421,7 @@ export function useExplorerDrag(onDrop: (target: DropTarget) => void) {
       blockTop: 0,
       blockHeight: 0,
       target: null,
+      overGraph: false,
       unblock: () => {},
       frame: 0,
       cleanup: () => {
