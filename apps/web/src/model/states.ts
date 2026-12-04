@@ -1,6 +1,6 @@
 import { isImageClass, isTextClass } from './classes.ts'
 import { resolveProps } from './defaults.ts'
-import type { ClassName, StateProps, UiNode } from './types.ts'
+import type { ClassName, ElementStates, StateProps, UiNode } from './types.ts'
 
 // Hover and press states: how an element looks while the mouse is over it,
 // and (a button) while it's held down, set on the Design side like CSS's
@@ -83,3 +83,46 @@ export function looksOf(node: UiNode): Looks | null {
 // How long a change of look takes on this element.
 export const stateSeconds = (node: UiNode) =>
   node.states?.seconds ?? DEFAULT_STATE_SECONDS
+
+export type LookName = 'hover' | 'pressed'
+
+// The states with one property of one look set to `value`, or taken out
+// (undefined). A look left empty goes, and so do states left with nothing
+// in them (undefined), keeping project files tidy.
+export function withLookProperty(
+  states: ElementStates | undefined,
+  look: LookName,
+  name: StateProperty,
+  value: StateProps[StateProperty] | undefined,
+): ElementStates | undefined {
+  const next: ElementStates = structuredClone(states ?? {})
+  const props: StateProps = { ...next[look] }
+  if (value === undefined) delete props[name]
+  else Object.assign(props, { [name]: value })
+  if (Object.keys(props).length > 0) next[look] = props
+  else delete next[look]
+  return next.hover || next.pressed ? next : undefined
+}
+
+// What a property starts at when it's added to a look: what the element
+// shows just before that look (pressed sits on hover, hover on normal).
+export function lookStartValue(
+  node: UiNode,
+  look: LookName,
+  name: StateProperty,
+) {
+  const hover = node.states?.hover?.[name]
+  if (look === 'pressed' && hover !== undefined) return structuredClone(hover)
+  return structuredClone(resolveProps(node)[name])
+}
+
+// The element as it looks in `look`, for previewing on the canvas: its
+// props with the look on top, chosen the way the exported script chooses
+// (a button with no pressed look shows its hover look while pressed).
+export function nodeInLook(node: UiNode, look: LookName): UiNode {
+  const looks = looksOf(node)
+  if (!looks) return node
+  const shown =
+    (look === 'pressed' && looks.pressed) || looks.hover || looks.normal
+  return { ...node, props: { ...node.props, ...shown } }
+}

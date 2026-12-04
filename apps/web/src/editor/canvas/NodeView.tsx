@@ -32,6 +32,7 @@ import {
 import { resolveModifier } from '../../model/modifiers.ts'
 import type { Color3, NodeId, PreviewImage, UiNode } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { useShownNode } from './useShownNode.ts'
 import { screenOf, useViewStore } from '../../store/viewStore.ts'
 import { nodeStyle } from './nodeStyle.ts'
 import { ResizeHandles } from './ResizeHandles.tsx'
@@ -46,7 +47,7 @@ export function NodeView({ id }: { id: NodeId }) {
   // The device screen everything is laid out on (its size feeds the pixel
   // maths below).
   const screen = useViewStore(screenOf)
-  const node = useDocumentStore((state) => state.document.nodes[id])
+  const node = useShownNode(id)
   const isSelected = useDocumentStore((state) => state.selection.includes(id))
   // Resize handles only when this is the one and only selected element,
   // and it isn't locked.
@@ -265,7 +266,7 @@ function ContentArea({
 // canvas you click them to select them, not to type or press.
 function NodeText({ id }: { id: NodeId }) {
   const screen = useViewStore(screenOf)
-  const node = useDocumentStore((state) => state.document.nodes[id])
+  const node = useShownNode(id)
   // The size of the box the text must fit in (inside any padding), when
   // it's needed: for TextScaled, or to cut wrapped text off at the right
   // line (TextTruncate). Else null.
