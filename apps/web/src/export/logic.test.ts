@@ -5,7 +5,7 @@ import {
   together,
   withLogic,
 } from '../model/testGraphs.ts'
-import { logicScriptSource } from './logic.ts'
+import { compileLogic, leftOutReason, logicScriptSource } from './logic.ts'
 
 const HEADER = [
   "-- Made with Udimo from this ScreenGui's logic graph. To change what it",
@@ -110,5 +110,101 @@ describe('logicScriptSource', () => {
     expect(logicScriptSource(withLogic(shared, logic))).toContain(
       '-- WaitForChild finds the first one. Give them different names.\nlocal buyButton =',
     )
+  })
+})
+
+describe('compileLogic', () => {
+  it('says which graph nodes each line comes from', () => {
+    const { doc, buy, window } = shopDocument()
+    const logic = chain(['Activated', buy], ['Show', window], ['Hide', buy])
+    const { source, lines } = compileLogic(withLogic(doc, logic))!
+    const text = source.split('\n')
+    // One entry per line (the source ends with a line break).
+    expect(lines).toHaveLength(text.length - 1)
+    const linesOf = (id: string) =>
+      lines.flatMap((from, i) => (from.includes(id) ? [text[i]] : []))
+    expect(linesOf('g1')).toEqual([
+      'local buyButton = gui:WaitForChild("Shop"):WaitForChild("BuyButton")',
+      '-- When BuyButton is pressed',
+      'buyButton.Activated:Connect(function()',
+      'end)',
+    ])
+    expect(linesOf('g2')).toEqual([
+      'local shopWindow = gui:WaitForChild("ShopWindow")',
+      '\tshopWindow.Visible = true',
+    ])
+    // Hide uses BuyButton too, so it shares that variable's line.
+    expect(linesOf('g3')).toEqual([
+      'local buyButton = gui:WaitForChild("Shop"):WaitForChild("BuyButton")',
+      '\tbuyButton.Visible = false',
+    ])
+    // The header belongs to nothing.
+    expect(
+      lines.slice(0, HEADER.length).every((from) => from.length === 0),
+    ).toBe(true)
+  })
+
+  it('gives an action reached from two events both of its lines', () => {
+    const { doc, buy, shop, window } = shopDocument()
+    const logic = chain(['Activated', buy], ['Show', window])
+    logic.nodes.g3 = {
+      id: 'g3',
+      kind: 'MouseEnter',
+      at: { x: 0, y: 100 },
+      element: shop,
+    }
+    logic.wires.push({ id: 'w2', from: 'g3', to: 'g2' })
+    const { lines } = compileLogic(withLogic(doc, logic))!
+    expect(
+      lines.filter((from) => from.length === 1 && from[0] === 'g2'),
+    ).toHaveLength(3) // its variable, then once in each handler
+  })
+})
+
+describe('leftOutReason', () => {
+  it('is null for a graph node in the script', () => {
+    const { doc, buy, window } = shopDocument()
+    const withGraph = withLogic(
+      doc,
+      chain(['Activated', buy], ['Show', window]),
+    )
+    expect(leftOutReason(withGraph, compileLogic(withGraph), 'g1')).toBeNull()
+    expect(leftOutReason(withGraph, compileLogic(withGraph), 'g2')).toBeNull()
+  })
+
+  it('explains why a graph node is left out', () => {
+    const { doc, buy, shop, window } = shopDocument()
+    const graph = chain(['Activated', buy], ['Show', null], ['Hide', 'gone'])
+    // An event with nothing after it, and an action nothing leads to.
+    graph.nodes.g4 = {
+      id: 'g4',
+      kind: 'MouseEnter',
+      at: { x: 0, y: 100 },
+      element: shop,
+    }
+    graph.nodes.g5 = {
+      id: 'g5',
+      kind: 'Show',
+      at: { x: 0, y: 200 },
+      element: window,
+    }
+    graph.nodes.g6 = {
+      id: 'g6',
+      kind: 'Activated',
+      at: { x: 0, y: 300 },
+      element: shop,
+    }
+    const withGraph = withLogic(doc, graph)
+    const compiled = compileLogic(withGraph)
+    const why = (id: string) => leftOutReason(withGraph, compiled, id)
+    expect(why('g2')).toBe('it has no element yet')
+    expect(why('g3')).toBe('its element was deleted')
+    expect(why('g4')).toBe(
+      'nothing happens after it yet; wire an action after it',
+    )
+    expect(why('g5')).toBe('no event leads to it yet; wire one to it')
+    expect(why('g6')).toBe('it needs a button')
+    // g1 has no usable action after it either (they're left out).
+    expect(compiled).toBeNull()
   })
 })

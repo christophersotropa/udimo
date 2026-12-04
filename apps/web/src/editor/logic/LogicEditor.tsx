@@ -43,9 +43,10 @@ import {
 } from '../../store/elementDrag.ts'
 import { type GraphReveal, useViewStore } from '../../store/viewStore.ts'
 import { ClassIcon } from '../panels/ClassIcon.tsx'
-import { PlusIcon } from '../panels/icons.tsx'
+import { CodeIcon, PlusIcon } from '../panels/icons.tsx'
 import { Button } from '../ui/Button.tsx'
 import { AddNodeMenu } from './AddNodeMenu.tsx'
+import { CodePreview } from './CodePreview.tsx'
 import { ElementPicker } from './ElementPicker.tsx'
 import { type GraphFlowNode, GraphNodeView } from './GraphNodeView.tsx'
 import { PickElementContext } from './pickElement.ts'
@@ -309,152 +310,180 @@ function LogicCanvas() {
   const isEmpty = nodes.length === 0
   const pickerNode = picker ? graph.nodes[picker.id] : undefined
 
+  // The selected graph nodes, for the code preview. Worked out from a
+  // string of their ids, so it's a new array only when the selection
+  // really changes (not on every frame of a drag).
+  const codePreview = useViewStore((state) => state.codePreview)
+  const selectedKey = nodes
+    .filter((node) => node.selected)
+    .map((node) => node.id)
+    .join(' ')
+  const selectedIds = useMemo(
+    () => (selectedKey ? selectedKey.split(' ') : []),
+    [selectedKey],
+  )
+
   return (
-    <div
-      ref={paneRef}
-      className="logic-graph relative min-h-0 min-w-0"
-      {...{ [ELEMENT_DROP_ATTRIBUTE]: '' }}
-    >
-      <PickElementContext value={pickElement}>
-        <ReactFlow<GraphFlowNode, Edge>
-          nodes={shownNodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onDelete={({ nodes: gone, edges: cut }) =>
-            store().deleteGraphItems(
-              gone.map((node) => node.id),
-              cut.map((edge) => edge.id),
-            )
-          }
-          isValidConnection={(c) =>
-            canConnect(
-              store().document.logic ?? EMPTY_GRAPH,
-              c.source,
-              c.target,
-            )
-          }
-          onConnect={(c: Connection) =>
-            store().connectGraphNodes(c.source, c.target)
-          }
-          onConnectEnd={onConnectEnd}
-          // A drag is many small moves: make it one undo step.
-          onNodeDragStart={() => store().beginGroup()}
-          onNodeDragStop={() => store().endGroup()}
-          onSelectionDragStart={() => store().beginGroup()}
-          onSelectionDragStop={() => store().endGroup()}
-          onPaneContextMenu={(event) => {
-            event.preventDefault()
-            openMenu(event.clientX, event.clientY)
-          }}
-          onNodeContextMenu={(event) => event.preventDefault()}
-          onEdgeContextMenu={(event) => event.preventDefault()}
-          // Like the Design canvas: drag across empty space to select (a node
-          // the box touches counts), scroll or hold Space to pan, pinch or
-          // ⌘-scroll to zoom. Delete or Backspace removes the selection.
-          selectionOnDrag
-          selectionMode={SelectionMode.Partial}
-          panOnDrag={[1]}
-          panOnScroll
-          zoomOnDoubleClick={false}
-          deleteKeyCode={['Backspace', 'Delete']}
-          forceColorMode="dark"
-          minZoom={0.25}
-          maxZoom={2}
-          defaultViewport={savedViewport ?? undefined}
-          // Fit everything in view the first time, unless it opened to show
-          // one graph node (the reveal above places the view).
-          fitView={savedViewport === null && !revealPending}
-          fitViewOptions={{ maxZoom: 1, padding: 0.3 }}
-          onMoveEnd={(_, viewport) => {
-            savedViewport = viewport
-          }}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-          <Controls showInteractive={false} position="bottom-left" />
-          <Panel position="top-left">
-            <Button
-              icon={<PlusIcon size={14} />}
-              onClick={(event) => openMenuFromButton(event.currentTarget)}
-            >
-              Add node
-            </Button>
-          </Panel>
-          {!isEmpty && (
-            <Panel
-              position="bottom-center"
-              className="text-note whitespace-nowrap text-muted select-none"
-            >
-              Right-click to add · drag from a dot to wire · drag elements in
-              from the Explorer · ⌫ to delete
-            </Panel>
-          )}
-        </ReactFlow>
-      </PickElementContext>
-
-      {/* With nothing yet, say what the graph is for and how to start. */}
-      {isEmpty && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div className="max-w-sm text-center">
-            <p className="text-title text-ink">Make your UI do things</p>
-            <p className="mt-1.5 text-body text-muted">
-              Start with an event, like{' '}
-              <span className="text-ink">When pressed</span>, then wire what
-              should happen after it. Right-click anywhere to add one, or drag
-              an element in from the Explorer. It exports as a LocalScript.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {menu && (
-        <AddNodeMenu
-          x={menu.x}
-          y={menu.y}
-          actionsOnly={menu.after !== null}
-          fits={menuFits}
-          note={
-            menu.element && doc.nodes[menu.element]
-              ? `Uses ${doc.nodes[menu.element].name}`
-              : undefined
-          }
-          onPick={addNode}
-          onClose={() => setMenu(null)}
-        />
-      )}
-
-      {picker && pickerNode && (
-        <ElementPicker
-          x={picker.x}
-          y={picker.y}
-          graphNode={pickerNode}
-          onPick={(element) => {
-            store().setGraphNodeElement(picker.id, element)
-            setPicker(null)
-          }}
-          onClose={() => setPicker(null)}
-        />
-      )}
-
-      {/* Beside the pointer while an element is dragged in: what it is,
-          and what letting go would do. */}
-      {drag && dropping && doc.nodes[drag.id] && (
-        <div
-          className="pointer-events-none fixed z-50 flex max-w-64 flex-col rounded-md bg-raised px-2.5 py-1.5 shadow-[0_8px_24px_rgb(0_0_0/0.5)] ring-1 ring-line"
-          style={{ left: drag.x + 14, top: drag.y + 12 }}
-        >
-          <span className="flex items-center gap-2 text-body text-ink">
-            <ClassIcon className={doc.nodes[drag.id].className} />
-            <span className="truncate">{doc.nodes[drag.id].name}</span>
-          </span>
-          <span
-            className={`text-note ${dropping.ok ? 'text-muted' : 'text-warn'}`}
+    // The graph, and the code preview beside it (if it's showing).
+    <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto]">
+      <div
+        ref={paneRef}
+        className="logic-graph relative min-h-0 min-w-0"
+        {...{ [ELEMENT_DROP_ATTRIBUTE]: '' }}
+      >
+        <PickElementContext value={pickElement}>
+          <ReactFlow<GraphFlowNode, Edge>
+            nodes={shownNodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onDelete={({ nodes: gone, edges: cut }) =>
+              store().deleteGraphItems(
+                gone.map((node) => node.id),
+                cut.map((edge) => edge.id),
+              )
+            }
+            isValidConnection={(c) =>
+              canConnect(
+                store().document.logic ?? EMPTY_GRAPH,
+                c.source,
+                c.target,
+              )
+            }
+            onConnect={(c: Connection) =>
+              store().connectGraphNodes(c.source, c.target)
+            }
+            onConnectEnd={onConnectEnd}
+            // A drag is many small moves: make it one undo step.
+            onNodeDragStart={() => store().beginGroup()}
+            onNodeDragStop={() => store().endGroup()}
+            onSelectionDragStart={() => store().beginGroup()}
+            onSelectionDragStop={() => store().endGroup()}
+            onPaneContextMenu={(event) => {
+              event.preventDefault()
+              openMenu(event.clientX, event.clientY)
+            }}
+            onNodeContextMenu={(event) => event.preventDefault()}
+            onEdgeContextMenu={(event) => event.preventDefault()}
+            // Like the Design canvas: drag across empty space to select (a node
+            // the box touches counts), scroll or hold Space to pan, pinch or
+            // ⌘-scroll to zoom. Delete or Backspace removes the selection.
+            selectionOnDrag
+            selectionMode={SelectionMode.Partial}
+            panOnDrag={[1]}
+            panOnScroll
+            zoomOnDoubleClick={false}
+            deleteKeyCode={['Backspace', 'Delete']}
+            forceColorMode="dark"
+            minZoom={0.25}
+            maxZoom={2}
+            defaultViewport={savedViewport ?? undefined}
+            // Fit everything in view the first time, unless it opened to show
+            // one graph node (the reveal above places the view).
+            fitView={savedViewport === null && !revealPending}
+            // padding in pixels (React Flow 13 reads a plain number as px).
+            fitViewOptions={{ maxZoom: 1, padding: 48 }}
+            onMoveEnd={(_, viewport) => {
+              savedViewport = viewport
+            }}
           >
-            {dropping.label}
-          </span>
-        </div>
-      )}
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+            <Controls showInteractive={false} position="bottom-left" />
+            <Panel position="top-left">
+              <Button
+                icon={<PlusIcon size={14} />}
+                onClick={(event) => openMenuFromButton(event.currentTarget)}
+              >
+                Add node
+              </Button>
+            </Panel>
+            {!codePreview && (
+              <Panel position="top-right">
+                <Button
+                  icon={<CodeIcon />}
+                  onClick={() => useViewStore.getState().setCodePreview(true)}
+                >
+                  Show code
+                </Button>
+              </Panel>
+            )}
+            {!isEmpty && (
+              <Panel
+                position="bottom-center"
+                className="max-w-[calc(100%-8rem)] text-center text-note text-balance text-muted select-none"
+              >
+                Right-click to add · drag from a dot to wire · drag elements in
+                from the Explorer · ⌫ to delete
+              </Panel>
+            )}
+          </ReactFlow>
+        </PickElementContext>
+
+        {/* With nothing yet, say what the graph is for and how to start. */}
+        {isEmpty && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <div className="max-w-sm text-center">
+              <p className="text-title text-ink">Make your UI do things</p>
+              <p className="mt-1.5 text-body text-muted">
+                Start with an event, like{' '}
+                <span className="text-ink">When pressed</span>, then wire what
+                should happen after it. Right-click anywhere to add one, or drag
+                an element in from the Explorer. It exports as a LocalScript.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {menu && (
+          <AddNodeMenu
+            x={menu.x}
+            y={menu.y}
+            actionsOnly={menu.after !== null}
+            fits={menuFits}
+            note={
+              menu.element && doc.nodes[menu.element]
+                ? `Uses ${doc.nodes[menu.element].name}`
+                : undefined
+            }
+            onPick={addNode}
+            onClose={() => setMenu(null)}
+          />
+        )}
+
+        {picker && pickerNode && (
+          <ElementPicker
+            x={picker.x}
+            y={picker.y}
+            graphNode={pickerNode}
+            onPick={(element) => {
+              store().setGraphNodeElement(picker.id, element)
+              setPicker(null)
+            }}
+            onClose={() => setPicker(null)}
+          />
+        )}
+
+        {/* Beside the pointer while an element is dragged in: what it is,
+          and what letting go would do. */}
+        {drag && dropping && doc.nodes[drag.id] && (
+          <div
+            className="pointer-events-none fixed z-50 flex max-w-64 flex-col rounded-md bg-raised px-2.5 py-1.5 shadow-[0_8px_24px_rgb(0_0_0/0.5)] ring-1 ring-line"
+            style={{ left: drag.x + 14, top: drag.y + 12 }}
+          >
+            <span className="flex items-center gap-2 text-body text-ink">
+              <ClassIcon className={doc.nodes[drag.id].className} />
+              <span className="truncate">{doc.nodes[drag.id].name}</span>
+            </span>
+            <span
+              className={`text-note ${dropping.ok ? 'text-muted' : 'text-warn'}`}
+            >
+              {dropping.label}
+            </span>
+          </div>
+        )}
+      </div>
+      {codePreview && <CodePreview selected={selectedIds} />}
     </div>
   )
 }

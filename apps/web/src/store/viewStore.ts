@@ -74,6 +74,8 @@ export type ViewState = {
   guides: Guide[]
   // Snap to the parent and siblings while dragging (the status bar toggle).
   snapping: boolean
+  // The code preview beside the logic graph is showing (LogicEditor).
+  codePreview: boolean
   // The export dialog is open (from the Export button, File menu or ⌘E).
   exportOpen: boolean
   // The text element whose text is being edited on the canvas, else null.
@@ -137,6 +139,7 @@ export type ViewState = {
   // Switches to the Logic side and asks it to show a graph node (from an
   // export warning, say).
   revealGraphNode: (id: GraphNodeId) => void
+  setCodePreview: (open: boolean) => void
   setImportReport: (report: ViewState['importReport']) => void
 }
 
@@ -164,6 +167,7 @@ export function createViewStore() {
     custom: null,
     guides: [],
     snapping: true,
+    codePreview: true,
     exportOpen: false,
     closedSections: [],
     editingTextId: null,
@@ -205,6 +209,7 @@ export function createViewStore() {
 
     setTool: (tool) => set({ tool }),
     setSnapping: (snapping) => set({ snapping }),
+    setCodePreview: (codePreview) => set({ codePreview }),
     setExportOpen: (exportOpen) => set({ exportOpen }),
     setEditingTextId: (editingTextId) => set({ editingTextId }),
     toggleSection: (title) =>

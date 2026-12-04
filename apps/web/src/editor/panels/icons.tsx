@@ -111,6 +111,15 @@ export function CopyIcon(props: IconProps) {
   )
 }
 
+// Angle brackets, for code.
+export function CodeIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" />
+    </Icon>
+  )
+}
+
 export function CloseIcon(props: IconProps) {
   return (
     <Icon {...props}>

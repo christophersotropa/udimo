@@ -125,6 +125,12 @@ export const MENUS: Menu[] = [
         run: () => view().setMode('logic'),
         checked: () => view().mode === 'logic',
       },
+      {
+        label: 'Code Preview',
+        run: () => view().setCodePreview(!view().codePreview),
+        checked: () => view().codePreview,
+        enabled: () => view().mode === 'logic',
+      },
       'separator',
       { label: 'Zoom In', shortcut: '⌘+', run: actions.zoomIn },
       { label: 'Zoom Out', shortcut: '⌘−', run: actions.zoomOut },
