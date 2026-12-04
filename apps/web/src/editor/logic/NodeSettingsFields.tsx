@@ -16,6 +16,7 @@ import {
   type SetMode,
   setModeOf,
   settingsOf,
+  usesProperty,
   type ValueType,
   valueOfType,
   type VariableId,
@@ -82,20 +83,27 @@ export function NodeSettingsFields({
     )
   }
 
-  if (node.kind === 'SetProperty' || node.kind === 'Tween') {
+  if (usesProperty(node.kind)) {
     const tween = node.kind === 'Tween'
+    const use =
+      node.kind === 'Tween'
+        ? 'tween'
+        : node.kind === 'GetProperty'
+          ? 'read'
+          : 'set'
     rows.push(
       <Field key="property" label="Property">
         <PropertySelect
           value={s.property}
-          options={propertiesFor(className, tween)}
+          options={propertiesFor(className, use)}
           onChange={(property) =>
             useDocumentStore.getState().setGraphNodeProperty(node.id, property)
           }
         />
       </Field>,
     )
-    if (s.property) {
+    // Get property reads its value from the element; the others set one.
+    if (s.property && node.kind !== 'GetProperty') {
       rows.push(
         <Field key="value" label={tween ? 'To' : 'Value'}>
           <LogicValueField

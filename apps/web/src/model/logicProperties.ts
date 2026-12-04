@@ -88,16 +88,28 @@ export function propertyFits(
   return className === on
 }
 
+// What a property is offered for: setting it (Set property), animating it
+// (Tween: only what TweenService can animate), or reading it into a value
+// wire (Get property: only numbers and true/false, the types wires carry).
+export type PropertyUse = 'set' | 'tween' | 'read'
+
+// True if a property's value can go down a value wire (a number or a
+// true/false).
+export const isReadable = (name: LogicPropertyName) =>
+  LOGIC_PROPERTIES[name].type !== 'UDim2' &&
+  LOGIC_PROPERTIES[name].type !== 'Vector2' &&
+  LOGIC_PROPERTIES[name].type !== 'Color3'
+
 // The properties to offer for an element of `className`, in list order.
-// `tweenOnly` for Tween.
 export function propertiesFor(
   className: ClassName | null,
-  tweenOnly: boolean,
+  use: PropertyUse,
 ): LogicPropertyName[] {
   return (Object.keys(LOGIC_PROPERTIES) as LogicPropertyName[]).filter(
     (name) =>
       propertyFits(className, name) &&
-      (!tweenOnly || LOGIC_PROPERTIES[name].tween),
+      (use !== 'tween' || LOGIC_PROPERTIES[name].tween) &&
+      (use !== 'read' || isReadable(name)),
   )
 }
 

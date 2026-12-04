@@ -45,7 +45,13 @@ export function ElementPicker({
   // Buttons only ("When pressed"), text elements only ("Set text"), or any.
   const need = GRAPH_NODE_KINDS[graphNode.kind].elements
   const what =
-    need === 'buttons' ? 'buttons' : need === 'text' ? 'text elements' : null
+    need === 'buttons'
+      ? 'buttons'
+      : need === 'text'
+        ? 'text elements'
+        : need === 'textbox'
+          ? 'TextBoxes'
+          : null
 
   function onKeyDown(event: KeyboardEvent) {
     menuKeys(event, choices.length, setHighlight, () => {

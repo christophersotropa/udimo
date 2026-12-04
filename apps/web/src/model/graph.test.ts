@@ -109,13 +109,18 @@ describe('searchGraphKinds', () => {
   it('lists everything, events first', () => {
     const kinds = searchGraphKinds('')
     expect(kinds.slice(0, 3)).toEqual(['Activated', 'MouseEnter', 'MouseLeave'])
-    expect(kinds).toHaveLength(14)
+    expect(kinds).toHaveLength(19)
     // Values last.
-    expect(kinds.slice(-2)).toEqual(['Compare', 'GetVariable'])
+    expect(kinds.slice(-3)).toEqual(['Compare', 'GetProperty', 'GetVariable'])
   })
 
   it('matches titles, hints and Roblox names', () => {
-    expect(searchGraphKinds('press')).toEqual(['Activated'])
+    expect(searchGraphKinds('press')).toEqual([
+      'Activated',
+      'MouseButton1Down',
+      'MouseButton1Up',
+      'TextSubmitted', // "Enter is pressed in a text box"
+    ])
     expect(searchGraphKinds('clicked')).toEqual(['Activated'])
     expect(searchGraphKinds('mouseenter')).toEqual(['MouseEnter'])
   })
@@ -339,6 +344,44 @@ describe('branches, values and variables', () => {
     logic.wires.push(wire('open', 'branch', 'value', 'condition'))
     expect(settingsProblem(doc, logic.nodes.branch)).toBe(
       'the “Get variable” wired into it isn’t finished',
+    )
+  })
+})
+
+describe('the new events and Get property', () => {
+  it('fit the elements they need', () => {
+    const { doc, store, buy, shop } = shopDocument()
+    const box = store.getState().addNode(doc.rootId, 'TextBox')
+    const withBox = store.getState().document
+    expect(kindFits(withBox, 'TextSubmitted', box)).toBe(true)
+    expect(kindFits(withBox, 'TextSubmitted', buy)).toBe(false) // a TextButton
+    expect(kindFits(withBox, 'MouseButton1Down', buy)).toBe(true)
+    expect(kindFits(withBox, 'MouseButton1Up', shop)).toBe(false)
+    // When the UI starts needs no element, so it has no element problem.
+    expect(elementProblem(withBox, node('s', 'Start'))).toBeNull()
+  })
+
+  it('give Get property the type of its property', () => {
+    const graph: LogicGraph = {
+      nodes: {
+        visible: node('visible', 'GetProperty', { property: 'Visible' }),
+        fade: node('fade', 'GetProperty', {
+          property: 'BackgroundTransparency',
+        }),
+        none: node('none', 'GetProperty'),
+      },
+      wires: [],
+    }
+    expect(pinsOf(graph, graph.nodes.visible).output).toBe('boolean')
+    expect(pinsOf(graph, graph.nodes.fade).output).toBe('number')
+    expect(pinsOf(graph, graph.nodes.none).output).toBeNull()
+  })
+
+  it('won’t read a property a wire can’t carry', () => {
+    const { doc, shop } = shopDocument()
+    const position = node('p', 'GetProperty', { property: 'Position' }, shop)
+    expect(settingsProblem(doc, position)).toBe(
+      'Position can’t go down a value wire (only numbers and true/false)',
     )
   })
 })

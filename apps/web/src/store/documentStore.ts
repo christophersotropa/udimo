@@ -564,6 +564,8 @@ export function createDocumentStore(
             ) {
               target.settings = { ...target.settings, property: null }
               delete target.settings.value
+              // A Get property without one has no output, so its wires go.
+              pruneWires(doc.logic!)
             }
           })
           return true

@@ -42,8 +42,25 @@ export type GraphFlowNode = Node<
 // Tailwind finds them: it can't see one pieced together at runtime.)
 const TYPE_DOT = { number: 'bg-number', boolean: 'bg-boolean' } as const
 
+// What the element row says when its element can't be used, or there's
+// none yet, for each kind of element a node needs.
+const ELEMENT_LABELS = {
+  buttons: { unsuitable: 'Not a button', pick: 'Pick a button' },
+  text: { unsuitable: 'Not text', pick: 'Pick a text element' },
+  textbox: { unsuitable: 'Not a TextBox', pick: 'Pick a TextBox' },
+  any: { unsuitable: 'Can’t use', pick: 'Pick an element' },
+  none: { unsuitable: '', pick: '' },
+}
+
 // Kinds with settings boxes get a wider card, so values like a UDim2 fit.
-const WIDE: GraphNodeKind[] = ['SetText', 'SetProperty', 'Tween', 'SetVariable']
+const WIDE: GraphNodeKind[] = [
+  'SetText',
+  'SetProperty',
+  'Tween',
+  'SetVariable',
+  'GetProperty',
+  'TextSubmitted', // its title is long
+]
 
 // A card: a header with the node's role (a coloured dot, and "Event",
 // "Action" or "Value") and title, then the element it works on (a button
@@ -86,18 +103,7 @@ export const GraphNodeView = memo(function GraphNodeView({
     ((usesProperty(graphNode.kind) && settings.property !== null) ||
       settingsProblem === 'its variable was deleted')
   const warn = problem === 'deleted' || problem === 'unsuitable' || flagged
-  const unsuitable =
-    info.elements === 'buttons'
-      ? 'Not a button'
-      : info.elements === 'text'
-        ? 'Not text'
-        : 'Can’t use'
-  const pick =
-    info.elements === 'buttons'
-      ? 'Pick a button'
-      : info.elements === 'text'
-        ? 'Pick a text element'
-        : 'Pick an element'
+  const { unsuitable, pick } = ELEMENT_LABELS[info.elements]
   const dot =
     info.role === 'event'
       ? 'bg-event'

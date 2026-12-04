@@ -1,5 +1,4 @@
 import {
-  canTarget,
   elementNeed,
   elementProblem,
   GRAPH_NODE_KINDS,
@@ -40,8 +39,18 @@ import { AMBIGUOUS_NOTE, elementPath, luauIdentifier } from './scripts.ts'
 export const LOGIC_SCRIPT_NAME = 'Logic'
 
 // Each event's Roblox signal, and how its comment reads.
+// `parameters`: what the handler takes from the signal, and `guard`: a
+// first line that stops it early (both for FocusLost).
 const EVENTS: Partial<
-  Record<GraphNodeKind, { signal: string; when: (name: string) => string }>
+  Record<
+    GraphNodeKind,
+    {
+      signal: string
+      when: (name: string) => string
+      parameters?: string
+      guard?: string
+    }
+  >
 > = {
   Activated: { signal: 'Activated', when: (name) => `${name} is pressed` },
   MouseEnter: {
@@ -51,6 +60,22 @@ const EVENTS: Partial<
   MouseLeave: {
     signal: 'MouseLeave',
     when: (name) => `the mouse moves off ${name}`,
+  },
+  MouseButton1Down: {
+    signal: 'MouseButton1Down',
+    when: (name) => `${name} is pressed down`,
+  },
+  MouseButton1Up: {
+    signal: 'MouseButton1Up',
+    when: (name) => `${name} is released`,
+  },
+  // FocusLost fires whenever the text box stops being typed in; its first
+  // value says whether Enter did it. Only Enter counts as submitting.
+  TextSubmitted: {
+    signal: 'FocusLost',
+    when: (name) => `Enter is pressed in ${name}`,
+    parameters: 'enterPressed',
+    guard: 'if not enterPressed then return end',
   },
 }
 
@@ -205,28 +230,35 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   const order = treeOrder(doc)
   const kindOrder = Object.keys(GRAPH_NODE_KINDS)
 
-  // Each handler: its event and the steps it runs.
-  const handlers = Object.values(graph.nodes)
-    .filter((node) => isEvent(node) && canTarget(doc, node, node.element))
+  // Each handler: its event and the steps it runs. "When the UI starts"
+  // has no element, so it's not a handler: its steps run once, at the end
+  // of the script (see below).
+  const withSteps = Object.values(graph.nodes)
+    .filter((node) => isEvent(node) && isUsable(doc, node))
     .map((event) => ({
       event,
       steps: stepsFrom(doc, event.id, 'next', new Set([event.id])),
     }))
     .filter((handler) => handler.steps.length > 0)
+  const handlers = withSteps
+    .filter(({ event }) => event.kind !== 'Start')
     // Explorer order, then the order events are listed in.
     .sort(
       (a, b) =>
         order.get(a.event.element!)! - order.get(b.event.element!)! ||
         kindOrder.indexOf(a.event.kind) - kindOrder.indexOf(b.event.kind),
     )
-  if (handlers.length === 0) return null
+  // Top to bottom as they sit on the graph, then left to right.
+  const starts = withSteps
+    .filter(({ event }) => event.kind === 'Start')
+    .sort((a, b) => a.event.at.y - b.event.at.y || a.event.at.x - b.event.at.x)
+  if (handlers.length === 0 && starts.length === 0) return null
 
   // Every graph node that will be written, with the value nodes wired
   // into them, and which of them use each element and each variable.
-  const written: GraphNode[] = handlers.flatMap(({ event, steps }) => [
-    event,
-    ...stepNodes(steps),
-  ])
+  const written: GraphNode[] = [...handlers, ...starts].flatMap(
+    ({ event, steps }) => [event, ...stepNodes(steps)],
+  )
   const feeding = (node: GraphNode) =>
     [...valueSources(graph, node.id)].map((id) => graph.nodes[id])
   const everything = [...new Set([...written, ...written.flatMap(feeding)])]
@@ -314,6 +346,9 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     if (node.kind === 'GetVariable') {
       return variableNames.get(variableOf(graph, node)!.id)!
     }
+    if (node.kind === 'GetProperty') {
+      return `${elementOf(node)}.${settingsOf(node).property}`
+    }
     const { operator } = settingsOf(node)
     return `${expression(node, 'a')} ${operator} ${expression(node, 'b')}`
   }
@@ -359,16 +394,26 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   }
 
   for (const { event, steps } of handlers) {
-    const { signal, when } = EVENTS[event.kind]!
+    const { signal, when, parameters = '', guard } = EVENTS[event.kind]!
     const name = doc.nodes[event.element!].name.replace(/\n/g, ' ')
     write([], '')
     write(
       [event.id],
       `-- When ${when(name)}`,
-      `${elementOf(event)}.${signal}:Connect(function()`,
+      `${elementOf(event)}.${signal}:Connect(function(${parameters})`,
     )
+    if (guard) write([event.id], `\t${guard}`)
     writeSteps(steps, 1)
     write([event.id], 'end)')
+  }
+
+  // "When the UI starts": straight in the script, not in a handler, so it
+  // runs once as the script starts. Last, after every handler is
+  // connected, so a Wait in it can't hold them up.
+  for (const { event, steps } of starts) {
+    write([], '')
+    write([event.id], '-- When the UI starts')
+    writeSteps(steps, 0)
   }
   return {
     source: lines.map((line) => line.text).join('\n') + '\n',

@@ -436,3 +436,99 @@ describe('branches, comparisons and variables', () => {
     )
   })
 })
+
+describe('more events and Get property', () => {
+  it('writes press down, release and submit handlers', () => {
+    const { doc, store, buy, window } = shopDocument()
+    const box = store.getState().addNode(doc.rootId, 'TextBox')
+    store.getState().renameNode(box, 'NameBox')
+    const logic: LogicGraph = {
+      nodes: {
+        down: node('down', 'MouseButton1Down', undefined, buy),
+        up: node('up', 'MouseButton1Up', undefined, buy),
+        submit: node('submit', 'TextSubmitted', undefined, box),
+        show: node('show', 'Show', undefined, window),
+        hide: node('hide', 'Hide', undefined, window),
+        hide2: node('hide2', 'Hide', undefined, window),
+      },
+      wires: [
+        wire('down', 'show'),
+        wire('up', 'hide'),
+        wire('submit', 'hide2'),
+      ],
+    }
+    const source = logicScriptSource(
+      withLogic(store.getState().document, logic),
+    )!
+    expect(source).toContain(
+      '-- When BuyButton is pressed down\nbuyButton.MouseButton1Down:Connect(function()',
+    )
+    expect(source).toContain(
+      '-- When BuyButton is released\nbuyButton.MouseButton1Up:Connect(function()',
+    )
+    expect(source).toContain(
+      [
+        '-- When Enter is pressed in NameBox',
+        'nameBox.FocusLost:Connect(function(enterPressed)',
+        '\tif not enterPressed then return end',
+        '\tshopWindow.Visible = false',
+        'end)',
+      ].join('\n'),
+    )
+  })
+
+  it('runs When the UI starts once, at the end of the script', () => {
+    const { doc, buy, window } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        start: node('start', 'Start'),
+        hide: node('hide', 'Hide', undefined, window),
+        press: node('press', 'Activated', undefined, buy),
+        show: node('show', 'Show', undefined, window),
+      },
+      wires: [wire('start', 'hide'), wire('press', 'show')],
+    }
+    const source = logicScriptSource(withLogic(doc, logic))!
+    expect(
+      source.endsWith(
+        'end)\n\n-- When the UI starts\nshopWindow.Visible = false\n',
+      ),
+    ).toBe(true)
+  })
+
+  it('compiles even when only When the UI starts does anything', () => {
+    const { doc, window } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        start: node('start', 'Start'),
+        hide: node('hide', 'Hide', undefined, window),
+      },
+      wires: [wire('start', 'hide')],
+    }
+    expect(logicScriptSource(withLogic(doc, logic))).toContain(
+      'local shopWindow = gui:WaitForChild("ShopWindow")\n\n-- When the UI starts\nshopWindow.Visible = false',
+    )
+  })
+
+  it('reads a property into a Branch', () => {
+    const { doc, buy, window } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        press: node('press', 'Activated', undefined, buy),
+        branch: node('branch', 'Branch'),
+        isOpen: node('isOpen', 'GetProperty', { property: 'Visible' }, window),
+        hide: node('hide', 'Hide', undefined, window),
+        show: node('show', 'Show', undefined, window),
+      },
+      wires: [
+        wire('press', 'branch'),
+        wire('isOpen', 'branch', 'value', 'condition'),
+        wire('branch', 'hide', 'true'),
+        wire('branch', 'show', 'false'),
+      ],
+    }
+    expect(logicScriptSource(withLogic(doc, logic))).toContain(
+      '\tif shopWindow.Visible then\n\t\tshopWindow.Visible = false\n\telse\n\t\tshopWindow.Visible = true\n\tend',
+    )
+  })
+})
