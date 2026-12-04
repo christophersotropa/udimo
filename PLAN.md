@@ -81,10 +81,16 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
 - Hover and press states
 - Tween animations on a simple timeline (TweenService)
 - A generated LocalScript ships inside the export
+- Decided for the fourth sprint (Dec 2026):
+  - **Hover and press states live on the Design side**, per element (like CSS `:hover`): they're styling, previewed on the canvas, and compiled to tweens in the same LocalScript as the graph. Building them by hand in the graph (When hovered → Tween) still works.
+  - **AutoButtonColor is turned off** on a button that gets a Hover or Pressed state, so Roblox's own darkening doesn't fight it, and the Properties panel says so.
+  - **RemoteEvents live outside the ScreenGui**, in ReplicatedStorage, so the `.rbxmx` can't carry them. The Luau builder script creates the missing ones; the `.rbxmx` export lists the ones to add by hand. The LocalScript finds them with `WaitForChild`. Server scripts stay out of scope: Udimo makes UI.
+  - **The animation editor is a keyframe timeline for UI properties**: an animation is tracks (one element's property each) of keyframes (a time, a value, an easing), played by a "Play animation" node, optionally looping, and compiled to TweenService. Only properties TweenService can animate; not Roblox's character Animation Editor (rigs and KeyframeSequences).
 
 ### Phase 5 — Accounts and cloud storage
 
 - Sign in, cloud saves with thumbnails and version history, share links
+- **Roblox OAuth is planned** (Dec 2026, owner's note): sign in with a Roblox account. It may change features for the better, to check when it's added: showing images by asset ID (on hold since build 46), uploading previewed pictures to Roblox so they get a real asset ID, and Phase 5's sign-in itself. Anything it needs a secret for runs on the server (see Security).
 
 ### Phase 6 — Collaboration
 
@@ -310,7 +316,7 @@ Tag `v0.1.0` (the end of Phase 1) when the project owner says so. It's a separat
 
 ## Third sprint: the node graph
 
-Phase 4's first part (see its decisions above). Hover and press states, the tween timeline and RemoteEvents come after these.
+Phase 4's first part (see its decisions above). Hover and press states, the tween timeline and RemoteEvents come in the fourth sprint.
 
 | #   | Build                                                                                                                                                        | Commit                                                |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
@@ -321,3 +327,17 @@ Phase 4's first part (see its decisions above). Hover and press states, the twee
 | 63  | More actions: set text, set a property, tween (TweenService), wait                                                                                           | `feat(logic): text, property, tween and wait actions` |
 | 64  | Logic: branch, compare, variables, with value wires                                                                                                          | `feat(logic): branches, comparisons and variables`    |
 | 65  | ~~Presets as ready-made graphs: open a frame, close button, tabs, toggle~~ Dropped (Dec 2026): built, then not merged                                        | none                                                  |
+
+## Fourth sprint: interactions and animation
+
+Finishes Phase 4 (see its decisions above). Numbering carries on from 66; 65 stays recorded as dropped.
+
+| #   | Build                                                                                                                                                                                                                                                           | Commit                                      |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 66  | More events and a value: pressed down, released, a text box submitted (Enter), "When the UI starts" (runs once); a Get property value node (number and true/false properties)                                                                                   | `feat(logic): more events and get property` |
+| 67  | Hover and press states, data and compiler: per element, a Hover and a Pressed look (colours, transparency, size) with a transition time, compiled to tweens in the LocalScript; AutoButtonColor turned off                                                      | `feat(model): hover and press states`       |
+| 68  | States in the editor: a States section in Properties, and a Normal / Hover / Pressed switch to preview each look on the canvas                                                                                                                                  | `feat(panels): edit hover and press states` |
+| 69  | RemoteEvents: a "Tell the server" action and a "When the server says" event, by RemoteEvent name; the builder script creates missing ones in ReplicatedStorage, the export lists them. Starts with research: creating one safely when the name is already taken | `feat(logic): remote events`                |
+| 70  | Animations, data and compiler: tracks of keyframes (an element's property over time, easing per keyframe, optional loop), a "Play animation" action, compiled to TweenService                                                                                   | `feat(model): keyframe animations`          |
+| 71  | Timeline editor: a panel under the canvas with a track per property and draggable keyframes; select one to edit its value and easing; scrub to preview on the canvas (may split in two)                                                                         | `feat(timeline): animation timeline editor` |
+| 72  | Graph quality of life: copy, paste and duplicate graph nodes, and comment boxes to group them                                                                                                                                                                   | `feat(logic): copy, paste and comments`     |
