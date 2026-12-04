@@ -481,3 +481,36 @@ describe('logic graphs in project files', () => {
     ).toBeNull()
   })
 })
+
+describe('hover and press looks in project files', () => {
+  function withLooks() {
+    const store = createDocumentStore()
+    const id = store
+      .getState()
+      .addNode(store.getState().document.rootId, 'TextButton')
+    store.getState().setStates(id, {
+      hover: { BackgroundColor3: { r: 1, g: 0, b: 0 } },
+      pressed: { Size: { xs: 0, xo: 190, ys: 0, yo: 45 } },
+      seconds: 0.3,
+    })
+    return { doc: store.getState().document, id }
+  }
+
+  it('are kept when saving and opening', () => {
+    const { doc } = withLooks()
+    expect(parseProject(serializeProject(doc))).toEqual(doc)
+  })
+
+  it('skip a property they don’t know, and reject a broken value', () => {
+    const { doc, id } = withLooks()
+    const data = JSON.parse(serializeProject(doc))
+    data.document.nodes[id].states.hover.Sparkle = 1
+    expect(parseProject(JSON.stringify(data)).nodes[id].states!.hover).toEqual({
+      BackgroundColor3: { r: 1, g: 0, b: 0 },
+    })
+    data.document.nodes[id].states.hover.BackgroundColor3 = 'red'
+    expect(() => parseProject(JSON.stringify(data))).toThrow(
+      'broken hover or press looks',
+    )
+  })
+})

@@ -35,8 +35,11 @@ import {
   wireFits,
 } from './graph.ts'
 import { isLogicProperty, isValueOf } from './logicProperties.ts'
+import { STATE_PROPERTIES, type StateProperty } from './states.ts'
 import { isSafeImageDataUrl, withUsedImagesOnly } from './previewImages.ts'
 import type {
+  ElementStates,
+  StateProps,
   ClassName,
   ModifierClass,
   ModifierProps,
@@ -383,9 +386,38 @@ function readNode(id: string, value: unknown): UiNode {
   }
   const modifiers = readModifiers(value.modifiers, name)
   if (modifiers) node.modifiers = modifiers
+  const states = readStates(value.states, name)
+  if (states) node.states = states
   if (locked) node.locked = true
   if (previewImage !== undefined) node.previewImage = previewImage
   return node
+}
+
+// An element's hover and press looks (ElementStates), each checked like a
+// property. A property a look can't change (maybe from a newer Udimo) is
+// skipped. undefined when there are none.
+function readStates(value: unknown, name: string): ElementStates | undefined {
+  if (value === undefined) return undefined
+  const broken = () => fail(`"${name}" has broken hover or press looks.`)
+  if (!isRecord(value)) broken()
+  const v = value as JsonRecord
+  const states: ElementStates = {}
+  for (const which of ['hover', 'pressed'] as const) {
+    if (v[which] === undefined) continue
+    if (!isRecord(v[which])) broken()
+    const look: StateProps = {}
+    for (const [key, raw] of Object.entries(v[which] as JsonRecord)) {
+      if (!(STATE_PROPERTIES as readonly string[]).includes(key)) continue
+      if (!isValueOf(key as StateProperty, raw)) broken()
+      Object.assign(look, { [key]: raw })
+    }
+    states[which] = look
+  }
+  if (v.seconds !== undefined) {
+    if (!isNonNegative(v.seconds)) broken()
+    states.seconds = v.seconds as number
+  }
+  return states
 }
 
 // A preview picture's key: letters, digits, - and _ only.

@@ -27,6 +27,7 @@ import type { Color3, UDim2, Vector2 } from '../model/types.ts'
 import type { Value } from './instances.ts'
 import { luauString } from './luauString.ts'
 import { luauValue, num } from './luauValue.ts'
+import { looksOf, stateSeconds } from '../model/states.ts'
 import type { NodeId, UiDocument } from '../model/types.ts'
 import { AMBIGUOUS_NOTE, elementPath, luauIdentifier } from './scripts.ts'
 
@@ -225,8 +226,9 @@ function stepNodes(steps: Step[]): GraphNode[] {
 
 // The same, with where each line came from (see CompiledLogic).
 export function compileLogic(doc: UiDocument): CompiledLogic | null {
-  const graph = doc.logic
-  if (!graph) return null
+  // (A document with hover or press looks but no graph still gets a
+  // script, so the graph may be empty.)
+  const graph = doc.logic ?? { nodes: {}, wires: [] }
   const order = treeOrder(doc)
   const kindOrder = Object.keys(GRAPH_NODE_KINDS)
 
@@ -252,7 +254,14 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   const starts = withSteps
     .filter(({ event }) => event.kind === 'Start')
     .sort((a, b) => a.event.at.y - b.event.at.y || a.event.at.x - b.event.at.x)
-  if (handlers.length === 0 && starts.length === 0) return null
+  // Elements with hover or press looks (model/states.ts), in Explorer
+  // order.
+  const styled = [...order.keys()].filter(
+    (id) => id !== doc.rootId && looksOf(doc.nodes[id]) !== null,
+  )
+  if (handlers.length === 0 && starts.length === 0 && styled.length === 0) {
+    return null
+  }
 
   // Every graph node that will be written, with the value nodes wired
   // into them, and which of them use each element and each variable.
@@ -271,6 +280,10 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     const variable = variableOf(graph, node)
     if (variable) addTo(variableUsers, variable.id, node.id)
   }
+  // An element with looks needs its local too (no graph node uses it).
+  for (const id of styled) {
+    if (!elementUsers.has(id)) elementUsers.set(id, [])
+  }
 
   // Names the script itself uses, so no element's variable takes them.
   const used = new Set([
@@ -280,21 +293,17 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     'task',
     'tween',
     'TweenService',
+    'addLooks',
   ])
   const lines: { text: string; from: GraphNodeId[] }[] = []
   const write = (from: GraphNodeId[], ...texts: string[]) => {
     for (const text of texts) lines.push({ text, from })
   }
-  write(
-    [],
-    "-- Made with Udimo from this ScreenGui's logic graph. To change what it",
-    '-- does, edit the graph in Udimo and export again: changes made here are',
-    '-- replaced by the next export.',
-    '',
-  )
-  // TweenService, if any action tweens: a Roblox service, fetched once.
+  write([], ...HEADER, '')
+  // TweenService, if any action tweens or any element has looks: a
+  // Roblox service, fetched once.
   const tweens = written.filter((node) => node.kind === 'Tween')
-  if (tweens.length > 0) {
+  if (tweens.length > 0 || styled.length > 0) {
     write(
       tweens.map((node) => node.id),
       'local TweenService = game:GetService("TweenService")',
@@ -330,6 +339,26 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
       variableUsers.get(variable.id)!,
       `local ${name} = ${constant(variable.initial)}`,
     )
+  }
+
+  // Hover and press looks: the helper once, then one call per element.
+  if (styled.length > 0) {
+    write([], '', ...LOOKS_HELPER)
+    for (const id of styled) {
+      const node = doc.nodes[id]
+      const looks = looksOf(node)!
+      write([], '', `addLooks(${elementNames.get(id)}, {`)
+      for (const look of ['normal', 'hover', 'pressed'] as const) {
+        const props = looks[look]
+        if (!props) continue
+        const fields = Object.entries(props).map(
+          ([name, value]) =>
+            `${name} = ${logicValue(name as LogicPropertyName, value as LogicValue)}`,
+        )
+        write([], `\t${look} = { ${fields.join(', ')} },`)
+      }
+      write([], `}, ${num(stateSeconds(node))})`)
+    }
   }
 
   // A value as Luau: what's wired into pin `pin` of `node`, or the value
@@ -420,6 +449,49 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     lines: lines.map((line) => line.from),
   }
 }
+
+// The comment at the top of the script.
+export const HEADER = [
+  "-- Made with Udimo from this ScreenGui's logic graph and its hover and",
+  '-- press looks. To change what it does, edit them in Udimo and export',
+  '-- again: changes made here are replaced by the next export.',
+]
+
+// The helper that gives an element its hover and press looks: it keeps
+// track of whether the mouse is over it and whether it's held down, and
+// tweens to the look that fits (pressed wins over hover, hover over
+// normal). Written once, used by every element with looks.
+const LOOKS_HELPER = [
+  '-- Hover and press looks: each element tweens to the look that fits as',
+  '-- the mouse moves onto it, off it, presses it and lets go.',
+  'local function addLooks(element, looks, seconds)',
+  '\tlocal info = TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)',
+  '\tlocal hovered, pressed = false, false',
+  '\tlocal function update()',
+  '\t\tlocal look = (pressed and looks.pressed) or (hovered and looks.hover) or looks.normal',
+  '\t\tTweenService:Create(element, info, look):Play()',
+  '\tend',
+  '\telement.MouseEnter:Connect(function()',
+  '\t\thovered = true',
+  '\t\tupdate()',
+  '\tend)',
+  '\telement.MouseLeave:Connect(function()',
+  '\t\thovered = false',
+  '\t\tpressed = false',
+  '\t\tupdate()',
+  '\tend)',
+  '\tif looks.pressed then',
+  '\t\telement.MouseButton1Down:Connect(function()',
+  '\t\t\tpressed = true',
+  '\t\t\tupdate()',
+  '\t\tend)',
+  '\t\telement.MouseButton1Up:Connect(function()',
+  '\t\t\tpressed = false',
+  '\t\t\tupdate()',
+  '\t\tend)',
+  '\tend',
+  'end',
+]
 
 // A variable's value as Luau.
 const constant = (value: number | boolean) =>

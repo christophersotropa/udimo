@@ -325,6 +325,31 @@ export type UiNode = {
   // In game a page layout always starts on its first page, so this is
   // never exported, and isn't kept in project files either.
   shownPage?: NodeId
+  // How it looks while hovered and while pressed (see model/states.ts).
+  // Exported as part of the LocalScript, which tweens between the looks.
+  states?: ElementStates
+}
+
+// The properties a hover or press look can change.
+export type StateProps = Pick<
+  Props,
+  | 'BackgroundColor3'
+  | 'BackgroundTransparency'
+  | 'Size'
+  | 'Rotation'
+  | 'TextColor3'
+  | 'TextTransparency'
+  | 'ImageColor3'
+  | 'ImageTransparency'
+>
+
+// An element's hover and press looks: the properties each changes, and
+// how long the change takes, in seconds (missing: the default, see
+// model/states.ts). Pressed only works on buttons.
+export type ElementStates = {
+  hover?: StateProps
+  pressed?: StateProps
+  seconds?: number
 }
 
 // A picture picked from your computer to preview an image element. Kept

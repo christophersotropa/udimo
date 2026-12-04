@@ -8,16 +8,14 @@ import {
   wire,
   withLogic,
 } from '../model/testGraphs.ts'
-import { compileLogic, leftOutReason, logicScriptSource } from './logic.ts'
+import {
+  compileLogic,
+  HEADER as SCRIPT_HEADER,
+  leftOutReason,
+  logicScriptSource,
+} from './logic.ts'
 
-const HEADER = [
-  "-- Made with Udimo from this ScreenGui's logic graph. To change what it",
-  '-- does, edit the graph in Udimo and export again: changes made here are',
-  '-- replaced by the next export.',
-  '',
-  'local gui = script.Parent',
-  '',
-]
+const HEADER = [...SCRIPT_HEADER, '', 'local gui = script.Parent', '']
 
 describe('logicScriptSource', () => {
   it('writes a readable handler for each event', () => {
@@ -529,6 +527,52 @@ describe('more events and Get property', () => {
     }
     expect(logicScriptSource(withLogic(doc, logic))).toContain(
       '\tif shopWindow.Visible then\n\t\tshopWindow.Visible = false\n\telse\n\t\tshopWindow.Visible = true\n\tend',
+    )
+  })
+})
+
+describe('hover and press looks', () => {
+  it('writes the helper once and a call per element, even with no graph', () => {
+    const { doc, store, buy, shop } = shopDocument()
+    const red = { r: 1, g: 0, b: 0 }
+    store.getState().setStates(buy, {
+      hover: { BackgroundColor3: red },
+      pressed: { BackgroundTransparency: 0.5 },
+      seconds: 0.2,
+    })
+    store.getState().setStates(shop, { hover: { Rotation: 5 } })
+    expect(doc.logic).toBeUndefined()
+    const source = logicScriptSource(store.getState().document)!
+    expect(source).toContain(
+      'local TweenService = game:GetService("TweenService")\nlocal gui = script.Parent',
+    )
+    expect(source.match(/local function addLooks/g)).toHaveLength(1)
+    // Explorer order: Shop, then BuyButton inside it.
+    expect(source).toContain(
+      [
+        'addLooks(shop, {',
+        '\tnormal = { Rotation = 0 },',
+        '\thover = { Rotation = 5 },',
+        '}, 0.15)',
+        '',
+        'addLooks(buyButton, {',
+        '\tnormal = { BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0 },',
+        '\thover = { BackgroundColor3 = Color3.fromRGB(255, 0, 0), BackgroundTransparency = 0 },',
+        '\tpressed = { BackgroundColor3 = Color3.fromRGB(255, 0, 0), BackgroundTransparency = 0.5 },',
+        '}, 0.2)',
+      ].join('\n'),
+    )
+  })
+
+  it('writes looks before the graph’s handlers', () => {
+    const { store, buy, window } = shopDocument()
+    store.getState().setStates(buy, { hover: { Rotation: 5 } })
+    const logic = chain(['Activated', buy], ['Show', window])
+    const source = logicScriptSource(
+      withLogic(store.getState().document, logic),
+    )!
+    expect(source.indexOf('addLooks(buyButton')).toBeLessThan(
+      source.indexOf('buyButton.Activated:Connect'),
     )
   })
 })

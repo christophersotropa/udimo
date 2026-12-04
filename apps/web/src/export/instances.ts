@@ -26,6 +26,7 @@ import {
 import { FONTS, resolveFontFace } from '../model/fonts.ts'
 import { MODIFIER_CLASSES, resolveModifier } from '../model/modifiers.ts'
 import { LOGIC_SCRIPT_NAME, logicScriptSource } from './logic.ts'
+import { looksOf } from '../model/states.ts'
 import { BUTTON_SCRIPT_NAME, buttonScriptSource } from './scripts.ts'
 import type {
   Color3,
@@ -199,7 +200,11 @@ function elementProperties(doc: UiDocument, id: NodeId): Property[] {
   }
 
   if (node.className === 'TextButton' || node.className === 'ImageButton') {
-    properties.push(bool('AutoButtonColor', p.AutoButtonColor))
+    // With hover or press looks of its own, Roblox's automatic darkening
+    // would fight them, so it's turned off.
+    properties.push(
+      bool('AutoButtonColor', p.AutoButtonColor && looksOf(node) === null),
+    )
   }
 
   if (node.className === 'TextBox') {

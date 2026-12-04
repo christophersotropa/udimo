@@ -111,6 +111,15 @@ describe('duplicateSelection', () => {
     expect(copiedChild.props.Text).toBe('Buy')
   })
 
+  it('keeps hover and press looks', () => {
+    const { store, doc, button } = setup()
+    store.getState().setStates(button, { hover: { Rotation: 5 } })
+    store.getState().select(button)
+    duplicateSelection(store)
+    const [copy] = store.getState().selection
+    expect(doc().nodes[copy].states).toEqual({ hover: { Rotation: 5 } })
+  })
+
   it('places the copy right after the original, shifted 20px', () => {
     const { store, doc, rootId, panel, coins } = setup()
     store.getState().select(panel)

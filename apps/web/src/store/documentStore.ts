@@ -31,6 +31,7 @@ import { LAYOUT_MODIFIERS } from '../model/modifiers.ts'
 import { isInside } from '../model/tree.ts'
 import type {
   ClassName,
+  ElementStates,
   ModifierClass,
   ModifierProps,
   NodeId,
@@ -78,6 +79,9 @@ export type DocumentState = {
     props?: Props,
   ) => NodeId
   renameNode: (id: NodeId, name: string) => void
+  // Sets an element's hover and press looks (see model/states.ts), or
+  // removes them (undefined).
+  setStates: (id: NodeId, states: ElementStates | undefined) => void
   // Locks or unlocks an element on the canvas (see UiNode.locked).
   setLocked: (id: NodeId, locked: boolean) => void
   // Turns its parent's UIPageLayout to this page on the canvas (see
@@ -347,6 +351,14 @@ export function createDocumentStore(
             doc.images ??= {}
             doc.images[preview.key] ??= preview.image
             node.previewImage = preview.key
+          })
+        },
+
+        setStates: (id, states) => {
+          change((doc) => {
+            const node = getNode(doc, id)
+            if (states) node.states = structuredClone(states)
+            else delete node.states
           })
         },
 
