@@ -64,6 +64,12 @@
      role never looks like a selection. */
   --color-event: #4cb782;
   --color-action: #9d86e9;
+  /* Luau in the logic graph's code preview, in the spirit of Studio's dark
+     script editor, so the code looks the way it will in Studio. */
+  --color-code-keyword: #f86d7c;
+  --color-code-string: #adf195;
+  --color-code-number: #ffc600;
+  --color-code-comment: #8a8a8a;
   --color-screen: #232323; /* the game screen's checkerboard... */
   --color-screen-alt: #1d1d1d; /* ...and its other square */
 
