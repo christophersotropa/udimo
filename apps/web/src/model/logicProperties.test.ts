@@ -9,20 +9,30 @@ import {
 
 describe('propertiesFor', () => {
   it('offers what an element of that class has', () => {
-    expect(propertiesFor('Frame', false)).toContain('BackgroundColor3')
-    expect(propertiesFor('Frame', false)).not.toContain('TextColor3')
-    expect(propertiesFor('TextLabel', false)).toContain('TextColor3')
-    expect(propertiesFor('ImageButton', false)).toContain('ImageTransparency')
-    expect(propertiesFor('CanvasGroup', false)).toContain('GroupTransparency')
+    expect(propertiesFor('Frame', 'set')).toContain('BackgroundColor3')
+    expect(propertiesFor('Frame', 'set')).not.toContain('TextColor3')
+    expect(propertiesFor('TextLabel', 'set')).toContain('TextColor3')
+    expect(propertiesFor('ImageButton', 'set')).toContain('ImageTransparency')
+    expect(propertiesFor('CanvasGroup', 'set')).toContain('GroupTransparency')
     // No element yet: only what every element has.
-    expect(propertiesFor(null, false)).not.toContain('TextColor3')
+    expect(propertiesFor(null, 'set')).not.toContain('TextColor3')
   })
 
   it('leaves out what TweenService can’t animate when tweening', () => {
-    const tweenable = propertiesFor('Frame', true)
+    const tweenable = propertiesFor('Frame', 'tween')
     expect(tweenable).toContain('Position')
     expect(tweenable).not.toContain('Visible')
     expect(tweenable).not.toContain('ZIndex')
+  })
+})
+
+describe('reading properties', () => {
+  it('only offers numbers and true/false for a value wire', () => {
+    const readable = propertiesFor('TextLabel', 'read')
+    expect(readable).toContain('Visible')
+    expect(readable).toContain('TextTransparency')
+    expect(readable).not.toContain('Position') // a UDim2
+    expect(readable).not.toContain('TextColor3') // a colour
   })
 })
 

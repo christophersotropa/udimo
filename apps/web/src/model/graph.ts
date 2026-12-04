@@ -1,6 +1,8 @@
 import { isTextClass } from './classes.ts'
 import type { EasingDirection, EasingStyle } from './enums.ts'
 import {
+  isReadable,
+  LOGIC_PROPERTIES,
   type LogicPropertyName,
   type LogicValue,
   propertyFits,
@@ -56,6 +58,30 @@ export const GRAPH_NODE_KINDS = {
     title: 'When hover ends',
     hint: 'The mouse moves off an element',
     elements: 'any',
+  },
+  MouseButton1Down: {
+    role: 'event',
+    title: 'When pressed down',
+    hint: 'A button is pushed, before it’s let go',
+    elements: 'buttons',
+  },
+  MouseButton1Up: {
+    role: 'event',
+    title: 'When released',
+    hint: 'A press on a button is let go over it',
+    elements: 'buttons',
+  },
+  TextSubmitted: {
+    role: 'event',
+    title: 'When text is submitted',
+    hint: 'Enter is pressed in a text box',
+    elements: 'textbox',
+  },
+  Start: {
+    role: 'event',
+    title: 'When the UI starts',
+    hint: 'Once, when the game loads the UI (say, to hide pages)',
+    elements: 'none',
   },
   Show: {
     role: 'action',
@@ -117,6 +143,12 @@ export const GRAPH_NODE_KINDS = {
     hint: 'Is one number equal to, less or more than another?',
     elements: 'none',
   },
+  GetProperty: {
+    role: 'value',
+    title: 'Get property',
+    hint: 'An element’s property now, like Visible or a transparency',
+    elements: 'any',
+  },
   GetVariable: {
     role: 'value',
     title: 'Get variable',
@@ -129,7 +161,7 @@ export const GRAPH_NODE_KINDS = {
     role: 'event' | 'action' | 'value'
     title: string
     hint: string
-    elements: 'buttons' | 'text' | 'any' | 'none'
+    elements: 'buttons' | 'text' | 'textbox' | 'any' | 'none'
   }
 >
 
@@ -249,9 +281,9 @@ export function setModeOf(graph: LogicGraph, node: GraphNode): SetMode {
   return mode
 }
 
-// True if a kind has a property to pick (SetProperty and Tween).
+// True if a kind has a property to pick (SetProperty, Tween, GetProperty).
 export const usesProperty = (kind: GraphNodeKind) =>
-  kind === 'SetProperty' || kind === 'Tween'
+  kind === 'SetProperty' || kind === 'Tween' || kind === 'GetProperty'
 
 // A wire from one pin to another. `fromPin` and `toPin` name the pins;
 // left out, they're a flow wire's usual ones ("next" and "in"), which is
@@ -325,6 +357,15 @@ export function pinsOf(graph: LogicGraph, node: GraphNode): Pins {
     case 'GetVariable':
       pins.output = variableOf(graph, node)?.type ?? null
       break
+    case 'GetProperty': {
+      // A number or a true/false, as its property is (none until picked).
+      const { property } = settingsOf(node)
+      if (property && isReadable(property)) {
+        pins.output =
+          LOGIC_PROPERTIES[property].type === 'bool' ? 'boolean' : 'number'
+      }
+      break
+    }
     case 'SetVariable': {
       const variable = variableOf(graph, node)
       const mode = setModeOf(graph, node)
@@ -478,6 +519,8 @@ export function kindFits(
       return false
     case 'text':
       return isTextClass(element.className)
+    case 'textbox':
+      return element.className === 'TextBox'
     case 'buttons':
       return (
         element.className === 'TextButton' ||
@@ -494,6 +537,8 @@ export function elementNeed(kind: GraphNodeKind): string {
       return 'a button (TextButton or ImageButton)'
     case 'text':
       return 'a text element (TextLabel, TextButton or TextBox)'
+    case 'textbox':
+      return 'a TextBox'
     default:
       return 'an element other than the ScreenGui'
   }
@@ -547,6 +592,9 @@ export function settingsProblem(
     const element = node.element ? doc.nodes[node.element] : undefined
     if (element && !propertyFits(element.className, property)) {
       return `a ${element.className} has no ${property}`
+    }
+    if (node.kind === 'GetProperty' && !isReadable(property)) {
+      return `${property} can’t go down a value wire (only numbers and true/false)`
     }
   }
   if (node.kind === 'GetVariable' || node.kind === 'SetVariable') {

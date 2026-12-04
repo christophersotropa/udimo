@@ -27,18 +27,20 @@ import {
 import {
   canConnect,
   elementNeed,
-  fromPinOf,
-  isFlowWire,
-  pinsOf,
-  toPinOf,
-  variableOf,
   elementProblem,
+  fromPinOf,
   GRAPH_NODE_KINDS,
+  type GraphNode,
   type GraphNodeId,
   type GraphNodeKind,
+  isFlowWire,
   kindFits,
   type LogicGraph,
+  pinsOf,
+  settingsOf,
   settingsProblem,
+  toPinOf,
+  variableOf,
 } from '../../model/graph.ts'
 import type { NodeId, UiDocument } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
@@ -566,7 +568,7 @@ function toFlowNodes(
     const problem = elementProblem(doc, graphNode)
     const badSettings = settingsProblem(doc, graphNode)
     const pins = pinsOf(graph, graphNode)
-    const wired = wiredInputs(graph, graphNode.id)
+    const wired = wiredInputs(doc, graphNode.id)
     // Pins and wired inputs are small objects made afresh each time, so
     // they're compared by their contents.
     const sameData =
@@ -602,19 +604,29 @@ function toFlowNodes(
 // For each of a graph node's value inputs that has a wire coming in, what
 // the wire brings, as the node shows it in place of a box: a variable's
 // name, or the title of the node it comes from ("Compare").
-function wiredInputs(
-  graph: LogicGraph,
-  id: GraphNodeId,
-): Record<string, string> {
+function wiredInputs(doc: UiDocument, id: GraphNodeId): Record<string, string> {
+  const graph = doc.logic ?? EMPTY_GRAPH
   const wired: Record<string, string> = {}
   for (const wire of graph.wires) {
     if (wire.to !== id || isFlowWire(wire)) continue
     const source = graph.nodes[wire.from]
     if (!source) continue
-    wired[toPinOf(wire)] =
-      source.kind === 'GetVariable'
-        ? (variableOf(graph, source)?.name ?? 'Get variable')
-        : GRAPH_NODE_KINDS[source.kind].title
+    wired[toPinOf(wire)] = wiredLabel(doc, source)
   }
   return wired
+}
+
+// How a wired input names the node its value comes from: a variable's
+// name, an element's property ("ShopWindow.Visible"), or the node's title.
+function wiredLabel(doc: UiDocument, source: GraphNode): string {
+  const graph = doc.logic ?? EMPTY_GRAPH
+  if (source.kind === 'GetVariable') {
+    return variableOf(graph, source)?.name ?? 'Get variable'
+  }
+  const { property } = settingsOf(source)
+  if (source.kind === 'GetProperty' && property) {
+    const element = source.element ? doc.nodes[source.element] : undefined
+    return `${element?.name ?? '?'}.${property}`
+  }
+  return GRAPH_NODE_KINDS[source.kind].title
 }
