@@ -61,3 +61,31 @@ export const withLogic = (doc: UiDocument, logic: LogicGraph): UiDocument => ({
   ...doc,
   logic,
 })
+
+// A graph node for tests, with settings.
+export const node = (
+  id: string,
+  kind: GraphNodeKind,
+  settings?: GraphNode['settings'],
+  element: NodeId | null = null,
+): GraphNode => ({
+  id,
+  kind,
+  at: { x: 0, y: 0 },
+  element,
+  ...(settings && { settings }),
+})
+
+// A wire for tests: "g1 → g2", or with pins.
+export const wire = (
+  from: string,
+  to: string,
+  fromPin?: string,
+  toPin?: string,
+) => ({
+  id: `${from}-${fromPin ?? 'next'}-${to}-${toPin ?? 'in'}`,
+  from,
+  to,
+  ...(fromPin && { fromPin }),
+  ...(toPin && { toPin }),
+})

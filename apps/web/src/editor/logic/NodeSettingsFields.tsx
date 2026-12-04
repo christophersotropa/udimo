@@ -1,3 +1,4 @@
+import { Handle, Position } from '@xyflow/react'
 import type { ReactNode } from 'react'
 import {
   formatUDim2,
@@ -7,9 +8,17 @@ import {
 } from '../../lib/robloxText.ts'
 import { EASING_DIRECTION, EASING_STYLE, enumNames } from '../../model/enums.ts'
 import {
+  COMPARE_OPERATORS,
+  type CompareOperator,
   type GraphNode,
   type NodeSettings,
+  type Pins,
+  type SetMode,
+  setModeOf,
   settingsOf,
+  type ValueType,
+  valueOfType,
+  type VariableId,
 } from '../../model/graph.ts'
 import {
   LOGIC_PROPERTIES,
@@ -41,11 +50,22 @@ import {
 export function NodeSettingsFields({
   node,
   className,
+  pins,
+  wired,
 }: {
   node: GraphNode
   className: ClassName | null // its element's class, if it has one
+  pins: Pins
+  wired: Record<string, string> // inputs with a wire in, and what it brings
 }) {
   const s = settingsOf(node)
+  const graph = useDocumentStore((state) => state.document.logic)
+  const variables = graph?.variables ?? {}
+  // An input's box, or, when a wire brings its value in, what it brings.
+  const input = (pin: string, box: ReactNode) =>
+    wired[pin] !== undefined ? <WiredValue label={wired[pin]} /> : box
+  const inputType = (pin: string) =>
+    pins.inputs.find((i) => i.pin === pin)?.type
   const update = (settings: NodeSettings) =>
     useDocumentStore.getState().updateGraphNodeSettings(node.id, settings)
 
@@ -132,6 +152,114 @@ export function NodeSettingsFields({
     )
   }
 
+  if (node.kind === 'Branch') {
+    rows.push(
+      <Field
+        key="condition"
+        label="If"
+        input={inputType('condition')}
+        pin="condition"
+      >
+        {input(
+          'condition',
+          <span className="truncate text-note text-muted">
+            Wire a true/false in
+          </span>,
+        )}
+      </Field>,
+      <Field key="true" label="" output="true">
+        <span className="flex-1 text-right text-note text-ink">True</span>
+      </Field>,
+      <Field key="false" label="" output="false">
+        <span className="flex-1 text-right text-note text-ink">False</span>
+      </Field>,
+    )
+  }
+
+  if (node.kind === 'Compare') {
+    const side = (pin: 'a' | 'b') => (
+      <Field
+        key={pin}
+        label={pin.toUpperCase()}
+        input={inputType(pin)}
+        pin={pin}
+      >
+        {input(
+          pin,
+          <NumberField
+            label={`Compare ${pin.toUpperCase()}`}
+            value={s[pin]}
+            onChange={(n) => update({ [pin]: n })}
+          />,
+        )}
+      </Field>
+    )
+    rows.push(
+      side('a'),
+      <Field key="operator" label="Is">
+        <SelectField<CompareOperator>
+          label="Comparison"
+          value={s.operator}
+          options={COMPARE_OPERATORS}
+          labels={OPERATOR_LABELS}
+          onChange={(operator) => update({ operator })}
+        />
+      </Field>,
+      side('b'),
+    )
+  }
+
+  if (node.kind === 'GetVariable' || node.kind === 'SetVariable') {
+    rows.push(
+      <Field key="variable" label="Variable">
+        <VariableSelect
+          value={s.variable}
+          variables={Object.values(variables)}
+          onChange={(variable) => update({ variable })}
+        />
+      </Field>,
+    )
+  }
+
+  if (node.kind === 'SetVariable' && graph) {
+    const variable = s.variable ? variables[s.variable] : undefined
+    if (variable) {
+      const mode = setModeOf(graph, node)
+      rows.push(
+        <Field key="mode" label="Mode">
+          <SelectField<SetMode>
+            label="How"
+            value={mode}
+            options={
+              variable.type === 'number' ? ['set', 'change'] : ['set', 'toggle']
+            }
+            labels={MODE_LABELS}
+            onChange={(next) => update({ mode: next })}
+          />
+        </Field>,
+      )
+      if (mode !== 'toggle') {
+        rows.push(
+          <Field
+            key="value"
+            label={mode === 'change' ? 'Amount' : 'Value'}
+            input={inputType('value')}
+            pin="value"
+          >
+            {input(
+              'value',
+              <ConstantField
+                type={variable.type}
+                value={valueOfType(variable.type, s.value)}
+                onChange={(value) => update({ value })}
+              />,
+            )}
+          </Field>,
+        )
+      }
+    }
+  }
+
   if (rows.length === 0) return null
   return (
     <div className="nodrag nowheel flex cursor-default flex-col gap-1 border-t border-line py-1.5">
@@ -141,12 +269,121 @@ export function NodeSettingsFields({
 }
 
 // One labelled line: a short name on the left, the box(es) on the right.
-function Field({ label, children }: { label: string; children: ReactNode }) {
+// `input`: a value pin of that type on its left edge, named `pin`.
+// `output`: a flow pin of that name on its right edge (a Branch's ways).
+function Field({
+  label,
+  input,
+  pin,
+  output,
+  children,
+}: {
+  label: string
+  input?: ValueType
+  pin?: string
+  output?: string
+  children: ReactNode
+}) {
   return (
-    <div className="grid min-h-6 grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2 px-2.5">
+    <div className="relative grid min-h-6 grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2 px-2.5">
       <span className="truncate text-note text-muted">{label}</span>
       <div className="flex min-w-0 items-center gap-1">{children}</div>
+      {input && pin && (
+        <Handle
+          type="target"
+          id={pin}
+          position={Position.Left}
+          className={`graph-handle value-pin ${input}`}
+        />
+      )}
+      {output && (
+        <Handle
+          type="source"
+          id={output}
+          position={Position.Right}
+          className="graph-handle"
+        />
+      )}
     </div>
+  )
+}
+
+// What a wire brings into an input, in place of its box.
+function WiredValue({ label }: { label: string }) {
+  return (
+    <span className="truncate rounded-sm bg-app px-1.5 py-0.5 text-xs text-ink ring-1 ring-line">
+      ← {label}
+    </span>
+  )
+}
+
+// Compare's operators as people write them (Luau's ~= is "not equal").
+const OPERATOR_LABELS: Record<CompareOperator, string> = {
+  '==': '= equal to',
+  '~=': '≠ not equal to',
+  '<': '< less than',
+  '<=': '≤ at most',
+  '>': '> more than',
+  '>=': '≥ at least',
+}
+
+const MODE_LABELS: Record<SetMode, string> = {
+  set: 'Set to',
+  change: 'Change by',
+  toggle: 'Toggle',
+}
+
+// The variable dropdown. Until one is picked it says so (or, with none
+// made yet, where to make one).
+function VariableSelect({
+  value,
+  variables,
+  onChange,
+}: {
+  value: VariableId | null
+  variables: { id: VariableId; name: string }[]
+  onChange: (variable: VariableId) => void
+}) {
+  return (
+    <select
+      aria-label="Variable"
+      value={
+        value !== null && variables.some((v) => v.id === value) ? value : ''
+      }
+      onChange={(event) => onChange(event.target.value)}
+      className="h-6 w-full min-w-0 rounded-sm bg-app pr-1 pl-1.5 text-xs text-ink ring-1 ring-line outline-none hover:ring-hover focus:ring-accent"
+    >
+      <option value="" disabled>
+        {variables.length === 0
+          ? 'None yet: add one under Variables'
+          : 'Pick a variable'}
+      </option>
+      {variables.map((v) => (
+        <option key={v.id} value={v.id}>
+          {v.name}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+// A number or a true/false, typed in.
+export function ConstantField({
+  type,
+  value,
+  onChange,
+}: {
+  type: ValueType
+  value: number | boolean
+  onChange: (value: number | boolean) => void
+}) {
+  return type === 'number' ? (
+    <NumberField label="Value" value={value as number} onChange={onChange} />
+  ) : (
+    <label className="flex items-center gap-1.5 text-note text-muted">
+      <ToggleField label="Value" value={value as boolean} onChange={onChange} />
+      {value ? 'true' : 'false'}
+    </label>
   )
 }
 

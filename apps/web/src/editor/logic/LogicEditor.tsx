@@ -27,6 +27,11 @@ import {
 import {
   canConnect,
   elementNeed,
+  fromPinOf,
+  isFlowWire,
+  pinsOf,
+  toPinOf,
+  variableOf,
   elementProblem,
   GRAPH_NODE_KINDS,
   type GraphNodeId,
@@ -52,6 +57,7 @@ import { CodePreview } from './CodePreview.tsx'
 import { ElementPicker } from './ElementPicker.tsx'
 import { type GraphFlowNode, GraphNodeView } from './GraphNodeView.tsx'
 import { PickElementContext } from './pickElement.ts'
+import { VariablesMenu } from './VariablesMenu.tsx'
 
 // The Logic side of the editor: the logic graph (model/graph.ts), drawn
 // and edited with React Flow (@xyflow/react), a library for node editors
@@ -64,8 +70,10 @@ import { PickElementContext } from './pickElement.ts'
 
 const NODE_TYPES = { graph: GraphNodeView }
 const EMPTY_GRAPH: LogicGraph = { nodes: {}, wires: [] }
-// A graph node's size on the graph (GraphNodeView: w-52, two 32px rows).
+// A graph node's size on the graph (GraphNodeView: w-52, two 32px rows),
+// and its header's height (its flow pins sit halfway down it).
 const NODE_SIZE = { width: 208, height: 64 }
+const HEADER_HEIGHT = 32
 
 // Where you'd panned and zoomed to, kept while you're on the Design side
 // so coming back finds the graph as you left it. (null: fit it to view.)
@@ -91,7 +99,7 @@ type MenuState = {
   x: number
   y: number
   at: { x: number; y: number }
-  after: GraphNodeId | null
+  after: { id: GraphNodeId; pin: string } | null
   element: NodeId | null
 }
 
@@ -123,17 +131,24 @@ function LogicCanvas() {
   const [selectedWires, setSelectedWires] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
+  // A value wire is coloured by the type it carries (index.css).
   const edges = useMemo<Edge[]>(
     () =>
-      graph.wires.map((wire) => ({
-        id: wire.id,
-        source: wire.from,
-        sourceHandle: 'next',
-        target: wire.to,
-        targetHandle: 'in',
-        selected: selectedWires.has(wire.id),
-      })),
-    [graph.wires, selectedWires],
+      graph.wires.map((wire) => {
+        const source = graph.nodes[wire.from]
+        const type =
+          !isFlowWire(wire) && source ? pinsOf(graph, source).output : null
+        return {
+          id: wire.id,
+          source: wire.from,
+          sourceHandle: fromPinOf(wire),
+          target: wire.to,
+          targetHandle: toPinOf(wire),
+          selected: selectedWires.has(wire.id),
+          className: type ? `value-wire ${type}` : undefined,
+        }
+      }),
+    [graph, selectedWires],
   )
 
   // Everything React Flow reports about nodes: moves go to the store (one
@@ -170,7 +185,7 @@ function LogicCanvas() {
     (
       x: number,
       y: number,
-      after: GraphNodeId | null = null,
+      after: MenuState['after'] = null,
       element: NodeId | null = null,
     ) => {
       setMenu({ x, y, at: screenToFlowPosition({ x, y }), after, element })
@@ -230,15 +245,21 @@ function LogicCanvas() {
     )
   }, [reveal, revealPending, initialized, setCenter, store])
 
-  // A wire let go of in empty space: offer the actions that could follow,
-  // and wire the one you pick after where the wire started (a quick way
-  // to build a chain without lining handles up).
+  // A flow wire let go of in empty space: offer the actions that could
+  // follow, and wire the one you pick after where the wire started (a quick
+  // way to build a chain without lining handles up). From a Branch's True
+  // or False, it's wired after that way. (Not for value wires.)
   const onConnectEnd = useCallback(
     (event: MouseEvent | TouchEvent, connection: FinalConnectionState) => {
       if (connection.isValid || !connection.fromNode) return
       if (connection.fromHandle?.type !== 'source' || connection.toNode) return
+      const pin = connection.fromHandle.id ?? 'next'
+      if (pin === 'value') return
       const point = 'changedTouches' in event ? event.changedTouches[0] : event
-      openMenu(point.clientX, point.clientY, connection.fromNode.id)
+      openMenu(point.clientX, point.clientY, {
+        id: connection.fromNode.id,
+        pin,
+      })
     },
     [openMenu],
   )
@@ -249,13 +270,13 @@ function LogicCanvas() {
     if (!menu) return
     const { beginGroup, endGroup, addGraphNode, connectGraphNodes } = store()
     beginGroup()
-    // Centred on the point down the side (its handles are mid-height).
+    // Its "in" pin on the point (it's halfway down the header).
     const id = addGraphNode(
       kind,
-      { x: menu.at.x, y: menu.at.y - NODE_SIZE.height / 2 },
+      { x: menu.at.x, y: menu.at.y - HEADER_HEIGHT / 2 },
       menu.element,
     )
-    if (menu.after) connectGraphNodes(menu.after, id)
+    if (menu.after) connectGraphNodes(menu.after.id, id, menu.after.pin)
     endGroup()
     setMenu(null)
   }
@@ -347,14 +368,20 @@ function LogicCanvas() {
               )
             }
             isValidConnection={(c) =>
-              canConnect(
-                store().document.logic ?? EMPTY_GRAPH,
-                c.source,
-                c.target,
-              )
+              canConnect(store().document.logic ?? EMPTY_GRAPH, {
+                from: c.source,
+                fromPin: c.sourceHandle ?? 'next',
+                to: c.target,
+                toPin: c.targetHandle ?? 'in',
+              })
             }
             onConnect={(c: Connection) =>
-              store().connectGraphNodes(c.source, c.target)
+              store().connectGraphNodes(
+                c.source,
+                c.target,
+                c.sourceHandle ?? 'next',
+                c.targetHandle ?? 'in',
+              )
             }
             onConnectEnd={onConnectEnd}
             // A drag is many small moves: make it one undo step.
@@ -392,13 +419,14 @@ function LogicCanvas() {
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             <Controls showInteractive={false} position="bottom-left" />
-            <Panel position="top-left">
+            <Panel position="top-left" className="flex gap-1.5">
               <Button
                 icon={<PlusIcon size={14} />}
                 onClick={(event) => openMenuFromButton(event.currentTarget)}
               >
                 Add node
               </Button>
+              <VariablesMenu />
             </Panel>
             {!codePreview && (
               <Panel position="top-right">
@@ -528,7 +556,8 @@ function toFlowNodes(
   previous: GraphFlowNode[],
 ): GraphFlowNode[] {
   const before = new Map(previous.map((node) => [node.id, node]))
-  return Object.values(doc.logic?.nodes ?? {}).map((graphNode) => {
+  const graph = doc.logic ?? EMPTY_GRAPH
+  return Object.values(graph.nodes).map((graphNode) => {
     const old = before.get(graphNode.id)
     const found = graphNode.element ? doc.nodes[graphNode.element] : undefined
     const element = found
@@ -536,23 +565,56 @@ function toFlowNodes(
       : null
     const problem = elementProblem(doc, graphNode)
     const badSettings = settingsProblem(doc, graphNode)
+    const pins = pinsOf(graph, graphNode)
+    const wired = wiredInputs(graph, graphNode.id)
+    // Pins and wired inputs are small objects made afresh each time, so
+    // they're compared by their contents.
     const sameData =
       old &&
       old.data.graphNode === graphNode &&
       old.data.element?.name === element?.name &&
       old.data.element?.className === element?.className &&
       old.data.problem === problem &&
-      old.data.settingsProblem === badSettings
+      old.data.settingsProblem === badSettings &&
+      JSON.stringify(old.data.pins) === JSON.stringify(pins) &&
+      JSON.stringify(old.data.wired) === JSON.stringify(wired)
     return {
       id: graphNode.id,
       type: 'graph',
       position: graphNode.at,
       data: sameData
         ? old.data
-        : { graphNode, element, problem, settingsProblem: badSettings },
+        : {
+            graphNode,
+            element,
+            problem,
+            settingsProblem: badSettings,
+            pins,
+            wired,
+          },
       selected: old?.selected ?? false,
       dragging: old?.dragging,
       measured: old?.measured,
     }
   })
+}
+
+// For each of a graph node's value inputs that has a wire coming in, what
+// the wire brings, as the node shows it in place of a box: a variable's
+// name, or the title of the node it comes from ("Compare").
+function wiredInputs(
+  graph: LogicGraph,
+  id: GraphNodeId,
+): Record<string, string> {
+  const wired: Record<string, string> = {}
+  for (const wire of graph.wires) {
+    if (wire.to !== id || isFlowWire(wire)) continue
+    const source = graph.nodes[wire.from]
+    if (!source) continue
+    wired[toPinOf(wire)] =
+      source.kind === 'GetVariable'
+        ? (variableOf(graph, source)?.name ?? 'Get variable')
+        : GRAPH_NODE_KINDS[source.kind].title
+  }
+  return wired
 }

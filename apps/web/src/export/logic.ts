@@ -1,6 +1,5 @@
 import {
   canTarget,
-  chainFrom,
   elementNeed,
   elementProblem,
   GRAPH_NODE_KINDS,
@@ -9,8 +8,16 @@ import {
   type GraphNodeKind,
   isEvent,
   isUsable,
+  isValueNode,
+  nextNode,
+  setModeOf,
   settingsOf,
   settingsProblem,
+  valueOfType,
+  valueSource,
+  valueSources,
+  variableOf,
+  type VariableId,
 } from '../model/graph.ts'
 import {
   LOGIC_PROPERTIES,
@@ -122,10 +129,12 @@ function treeOrder(doc: UiDocument): Map<NodeId, number> {
 
 // The compiled script: its source, and for each of its lines (in order)
 // the graph nodes that line comes from, so the editor's code preview can
-// light up a selected node's lines. (A small "source map".) A variable's
-// line belongs to every graph node using that element; a handler's
-// comment, Connect and end lines to its event; an action's line to the
-// action. Lines that belong to nothing (the header, blank lines) have [].
+// light up a selected node's lines. (A small "source map".) An element's
+// or variable's line belongs to every graph node using it; a handler's
+// comment, Connect and end lines to its event; an action's lines to the
+// action, and to any value nodes wired into it (a Compare lights up the
+// "if" it decides). Lines that belong to nothing (the header, blank
+// lines) have [].
 export type CompiledLogic = {
   source: string
   lines: GraphNodeId[][]
@@ -133,9 +142,60 @@ export type CompiledLogic = {
 
 // The LocalScript's source, or null if the graph makes no handler (no
 // graph, or no event with an element and at least one action after it).
-// Graph nodes without a usable element are left out.
+// Graph nodes that aren't usable (no element, no property...) are left out.
 export function logicScriptSource(doc: UiDocument): string | null {
   return compileLogic(doc)?.source ?? null
+}
+
+// One step of a handler, worked out before any code is written: an action,
+// or a Branch with the steps for each way it can go.
+type Step = {
+  node: GraphNode
+  branch?: { yes: Step[]; no: Step[] }
+}
+
+// The steps that follow `id` out of its flow pin `pin`, in order. Actions
+// that aren't usable are skipped, as if they weren't there; a Branch that
+// isn't usable (no condition) ends the chain, since it can't go either
+// way. `path`: graph nodes already on the way here, so a loop (only
+// possible in a hand-edited file) stops.
+function stepsFrom(
+  doc: UiDocument,
+  id: GraphNodeId,
+  pin: string,
+  path: ReadonlySet<GraphNodeId>,
+): Step[] {
+  const graph = doc.logic!
+  const steps: Step[] = []
+  const seen = new Set(path)
+  for (
+    let node = nextNode(graph, id, pin);
+    node && !seen.has(node.id);
+    node = nextNode(graph, node.id)
+  ) {
+    seen.add(node.id)
+    const usable = isUsable(doc, node)
+    if (node.kind === 'Branch') {
+      if (usable) {
+        const yes = stepsFrom(doc, node.id, 'true', seen)
+        const no = stepsFrom(doc, node.id, 'false', seen)
+        if (yes.length > 0 || no.length > 0) {
+          steps.push({ node, branch: { yes, no } })
+        }
+      }
+      break // a Branch's ways out are True and False, not "next"
+    }
+    if (usable) steps.push({ node })
+  }
+  return steps
+}
+
+// Every graph node in some steps, Branches' ways included.
+function stepNodes(steps: Step[]): GraphNode[] {
+  return steps.flatMap(({ node, branch }) => [
+    node,
+    ...(branch ? [...stepNodes(branch.yes), ...stepNodes(branch.no)] : []),
+  ])
 }
 
 // The same, with where each line came from (see CompiledLogic).
@@ -145,16 +205,14 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   const order = treeOrder(doc)
   const kindOrder = Object.keys(GRAPH_NODE_KINDS)
 
-  // Each handler: its event and the actions that will be written.
+  // Each handler: its event and the steps it runs.
   const handlers = Object.values(graph.nodes)
     .filter((node) => isEvent(node) && canTarget(doc, node, node.element))
     .map((event) => ({
       event,
-      actions: chainFrom(graph, event.id).filter(
-        (action) => ACTIONS[action.kind] && isUsable(doc, action),
-      ),
+      steps: stepsFrom(doc, event.id, 'next', new Set([event.id])),
     }))
-    .filter((handler) => handler.actions.length > 0)
+    .filter((handler) => handler.steps.length > 0)
     // Explorer order, then the order events are listed in.
     .sort(
       (a, b) =>
@@ -163,20 +221,23 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     )
   if (handlers.length === 0) return null
 
-  // A variable for every element used, in Explorer order, and the graph
-  // nodes written into the script that use each one. (Wait has none.)
-  const elements = new Set<NodeId>()
-  const usedBy = new Map<NodeId, GraphNodeId[]>()
-  const addUse = (node: GraphNode) => {
-    if (node.element === null) return
-    elements.add(node.element)
-    const list = usedBy.get(node.element) ?? []
-    if (!list.includes(node.id)) list.push(node.id)
-    usedBy.set(node.element!, list)
-  }
-  for (const { event, actions } of handlers) {
-    addUse(event)
-    actions.forEach(addUse)
+  // Every graph node that will be written, with the value nodes wired
+  // into them, and which of them use each element and each variable.
+  const written: GraphNode[] = handlers.flatMap(({ event, steps }) => [
+    event,
+    ...stepNodes(steps),
+  ])
+  const feeding = (node: GraphNode) =>
+    [...valueSources(graph, node.id)].map((id) => graph.nodes[id])
+  const everything = [...new Set([...written, ...written.flatMap(feeding)])]
+  const elementUsers = new Map<NodeId, GraphNodeId[]>()
+  const variableUsers = new Map<VariableId, GraphNodeId[]>()
+  const addTo = <K>(map: Map<K, GraphNodeId[]>, key: K, id: GraphNodeId) =>
+    map.set(key, [...(map.get(key) ?? []), id])
+  for (const node of everything) {
+    if (node.element !== null) addTo(elementUsers, node.element, node.id)
+    const variable = variableOf(graph, node)
+    if (variable) addTo(variableUsers, variable.id, node.id)
   }
 
   // Names the script itself uses, so no element's variable takes them.
@@ -188,7 +249,6 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     'tween',
     'TweenService',
   ])
-  const variables = new Map<NodeId, string>()
   const lines: { text: string; from: GraphNodeId[] }[] = []
   const write = (from: GraphNodeId[], ...texts: string[]) => {
     for (const text of texts) lines.push({ text, from })
@@ -201,42 +261,113 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     '',
   )
   // TweenService, if any action tweens: a Roblox service, fetched once.
-  const tweens = handlers.flatMap(({ actions }) =>
-    actions.filter((action) => action.kind === 'Tween').map((a) => a.id),
-  )
+  const tweens = written.filter((node) => node.kind === 'Tween')
   if (tweens.length > 0) {
     write(
-      [...new Set(tweens)],
+      tweens.map((node) => node.id),
       'local TweenService = game:GetService("TweenService")',
     )
   }
   write([], 'local gui = script.Parent', '')
-  for (const id of [...elements].sort(
+
+  // A local for every element used, in Explorer order.
+  const elementNames = new Map<NodeId, string>()
+  for (const id of [...elementUsers.keys()].sort(
     (a, b) => order.get(a)! - order.get(b)!,
   )) {
-    const variable = luauIdentifier(doc.nodes[id].name, used, 'element')
-    variables.set(id, variable)
+    const name = luauIdentifier(doc.nodes[id].name, used, 'element')
+    elementNames.set(id, name)
     const { path, ambiguous } = elementPath(doc, id)
-    const from = usedBy.get(id) ?? []
+    const from = elementUsers.get(id)!
     if (ambiguous) write(from, ...AMBIGUOUS_NOTE)
-    write(from, `local ${variable} = ${path}`)
+    write(from, `local ${name} = ${path}`)
   }
 
-  const variableOf = (node: GraphNode) =>
-    node.element === null ? '' : variables.get(node.element)!
-  for (const { event, actions } of handlers) {
+  // A local for every variable used, in the order they were made. They
+  // sit outside the handlers, so every handler shares them and they keep
+  // their values between presses.
+  const variableNames = new Map<VariableId, string>()
+  const variables = Object.values(graph.variables ?? {}).filter((v) =>
+    variableUsers.has(v.id),
+  )
+  if (variables.length > 0) write([], '')
+  for (const variable of variables) {
+    const name = luauIdentifier(variable.name, used, 'value')
+    variableNames.set(variable.id, name)
+    write(
+      variableUsers.get(variable.id)!,
+      `local ${name} = ${constant(variable.initial)}`,
+    )
+  }
+
+  // A value as Luau: what's wired into pin `pin` of `node`, or the value
+  // typed into the node.
+  const expression = (node: GraphNode, pin: string): string => {
+    const source = valueSource(graph, node.id, pin)
+    if (source) return valueCode(source)
+    const s = settingsOf(node)
+    if (node.kind === 'Compare') return num(pin === 'a' ? s.a : s.b)
+    const type = variableOf(graph, node)?.type ?? 'number'
+    return constant(valueOfType(type, s.value))
+  }
+  const valueCode = (node: GraphNode): string => {
+    if (node.kind === 'GetVariable') {
+      return variableNames.get(variableOf(graph, node)!.id)!
+    }
+    const { operator } = settingsOf(node)
+    return `${expression(node, 'a')} ${operator} ${expression(node, 'b')}`
+  }
+  const elementOf = (node: GraphNode) =>
+    node.element === null ? '' : elementNames.get(node.element)!
+
+  // The steps, one tab in per level (a handler's body is one in).
+  const writeSteps = (steps: Step[], depth: number) => {
+    const tab = '\t'.repeat(depth)
+    for (const { node, branch } of steps) {
+      const from = [node.id, ...valueSources(graph, node.id)]
+      if (branch) {
+        // if … then … else … end. With nothing to do when it's true, the
+        // condition is turned round instead of leaving an empty "then".
+        const condition = expression(node, 'condition')
+        if (branch.yes.length > 0) {
+          write(from, `${tab}if ${condition} then`)
+          writeSteps(branch.yes, depth + 1)
+          if (branch.no.length > 0) {
+            write([node.id], `${tab}else`)
+            writeSteps(branch.no, depth + 1)
+          }
+        } else {
+          write(from, `${tab}if ${negate(condition)} then`)
+          writeSteps(branch.no, depth + 1)
+        }
+        write([node.id], `${tab}end`)
+      } else if (node.kind === 'SetVariable') {
+        const name = variableNames.get(variableOf(graph, node)!.id)!
+        const mode = setModeOf(graph, node)
+        const line =
+          mode === 'toggle'
+            ? `${name} = not ${name}`
+            : mode === 'change'
+              ? `${name} += ${expression(node, 'value')}`
+              : `${name} = ${expression(node, 'value')}`
+        write(from, tab + line)
+      } else {
+        const code = ACTIONS[node.kind]!(node, elementOf(node))
+        write(from, ...code.map((line) => tab + line))
+      }
+    }
+  }
+
+  for (const { event, steps } of handlers) {
     const { signal, when } = EVENTS[event.kind]!
     const name = doc.nodes[event.element!].name.replace(/\n/g, ' ')
     write([], '')
     write(
       [event.id],
       `-- When ${when(name)}`,
-      `${variableOf(event)}.${signal}:Connect(function()`,
+      `${elementOf(event)}.${signal}:Connect(function()`,
     )
-    for (const action of actions) {
-      const code = ACTIONS[action.kind]!(action, variableOf(action))
-      write([action.id], ...code.map((line) => `\t${line}`))
-    }
+    writeSteps(steps, 1)
     write([event.id], 'end)')
   }
   return {
@@ -244,6 +375,16 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     lines: lines.map((line) => line.from),
   }
 }
+
+// A variable's value as Luau.
+const constant = (value: number | boolean) =>
+  typeof value === 'boolean' ? String(value) : num(value)
+
+// "not x", with brackets round anything longer than a name.
+const negate = (condition: string) =>
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(condition)
+    ? `not ${condition}`
+    : `not (${condition})`
 
 // Why a graph node isn't in the script, or null if it is (has lines).
 // For the code preview, when the node you've selected has no lines.
@@ -261,6 +402,9 @@ export function leftOutReason(
   if (problem === 'unsuitable') return `it needs ${elementNeed(node.kind)}`
   const settings = settingsProblem(doc, node)
   if (settings) return settings
+  if (isValueNode(node)) {
+    return 'its value isn’t wired into anything that runs yet'
+  }
   return isEvent(node)
     ? 'nothing happens after it yet; wire an action after it'
     : 'no event leads to it yet; wire one to it'

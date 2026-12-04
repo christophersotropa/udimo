@@ -589,4 +589,67 @@ describe('the logic graph', () => {
     s().setGraphNodeElement(set, label)
     expect(s().document.logic!.nodes[set].settings?.property).toBe('Rotation')
   })
+
+  it('wires values and a Branch’s ways, one wire per input and way', () => {
+    const { s, pressed, show, hide } = setup()
+    const v = s().addVariable('boolean')
+    const get1 = s().addGraphNode('GetVariable', { x: 0, y: 300 })
+    const get2 = s().addGraphNode('GetVariable', { x: 0, y: 400 })
+    s().updateGraphNodeSettings(get1, { variable: v })
+    s().updateGraphNodeSettings(get2, { variable: v })
+    const branch = s().addGraphNode('Branch', { x: 200, y: 300 })
+    expect(s().connectGraphNodes(get1, branch, 'value', 'condition')).toBe(true)
+    // A second value into the same input replaces the first.
+    expect(s().connectGraphNodes(get2, branch, 'value', 'condition')).toBe(true)
+    expect(s().connectGraphNodes(branch, show, 'true')).toBe(true)
+    expect(s().connectGraphNodes(branch, hide, 'false')).toBe(true)
+    expect(s().document.logic!.wires).toMatchObject([
+      { from: get2, to: branch, fromPin: 'value', toPin: 'condition' },
+      { from: branch, to: show, fromPin: 'true' },
+      { from: branch, to: hide, fromPin: 'false' },
+    ])
+    // A plain flow wire still leaves its pins out, as files always had.
+    s().connectGraphNodes(pressed, show)
+    expect(s().document.logic!.wires.at(-1)).toEqual({
+      id: expect.any(String),
+      from: pressed,
+      to: show,
+    })
+  })
+
+  it('makes, changes and deletes variables', () => {
+    const { s } = setup()
+    const a = s().addVariable()
+    const b = s().addVariable('boolean')
+    const vars = () => s().document.logic!.variables!
+    expect(vars()[a]).toMatchObject({
+      name: 'Variable1',
+      type: 'number',
+      initial: 0,
+    })
+    expect(vars()[b]).toMatchObject({ name: 'Variable2', initial: false })
+
+    // Changing the type resets the starting value, and drops wires that
+    // no longer fit (a number into a true/false input).
+    const get = s().addGraphNode('GetVariable', { x: 0, y: 300 })
+    const compare = s().addGraphNode('Compare', { x: 200, y: 300 })
+    s().updateGraphNodeSettings(get, { variable: a })
+    s().connectGraphNodes(get, compare, 'value', 'a')
+    s().updateVariable(a, { initial: 5 })
+    s().updateVariable(a, { type: 'boolean' })
+    expect(vars()[a].initial).toBe(false)
+    expect(s().document.logic!.wires.some((w) => w.to === compare)).toBe(false)
+
+    // Deleting one leaves its nodes asking for another.
+    s().deleteVariable(a)
+    expect(vars()[a]).toBeUndefined()
+    expect(s().document.logic!.nodes[get].settings?.variable).toBeNull()
+  })
+
+  it('keeps a graph that only has variables', () => {
+    const { s, pressed, show, hide } = setup()
+    s().addVariable()
+    s().deleteGraphItems([pressed, show, hide], [])
+    expect(s().document.logic).toMatchObject({ nodes: {}, wires: [] })
+  })
 })

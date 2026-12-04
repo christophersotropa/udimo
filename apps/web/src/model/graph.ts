@@ -12,12 +12,17 @@ import type { NodeId, UiDocument } from './types.ts'
 // export/logic.ts). Plain TypeScript, no React.
 //
 // "Node" already means an element of the UI here (UiNode), so the graph's
-// boxes are called graph nodes. There are two roles:
+// boxes are called graph nodes. There are three roles:
 // - an event starts a chain: "When BuyButton is pressed".
-// - an action does something: "Show ShopWindow".
-// A wire runs from one graph node to the action that happens next, so a
-// chain reads left to right in the order things happen. Each graph node's
-// settings (which element, for now) live inside it, not on wires.
+// - an action does something: "Show ShopWindow". (A Branch is an action
+//   that goes one of two ways.)
+// - a value works something out for others to use: "coins >= 10".
+// There are two kinds of wire, joining round dots called pins:
+// - flow wires run from a graph node to the action that happens next, so
+//   a chain reads left to right in the order things happen.
+// - value wires carry a value (a number, or true/false) from a value node
+//   into another node's input, like a Branch's condition.
+// Each graph node's settings live inside it, not on wires.
 //
 // A graph node refers to its element by id (an element reference), so it
 // follows the element through renames and moves.
@@ -94,10 +99,34 @@ export const GRAPH_NODE_KINDS = {
     hint: 'Pause before the next action',
     elements: 'none',
   },
+  Branch: {
+    role: 'action',
+    title: 'Branch',
+    hint: 'If a condition is true do one thing, otherwise another',
+    elements: 'none',
+  },
+  SetVariable: {
+    role: 'action',
+    title: 'Set variable',
+    hint: 'Set, change or toggle a variable',
+    elements: 'none',
+  },
+  Compare: {
+    role: 'value',
+    title: 'Compare',
+    hint: 'Is one number equal to, less or more than another?',
+    elements: 'none',
+  },
+  GetVariable: {
+    role: 'value',
+    title: 'Get variable',
+    hint: 'A variable’s value, to compare or wire in',
+    elements: 'none',
+  },
 } as const satisfies Record<
   string,
   {
-    role: 'event' | 'action'
+    role: 'event' | 'action' | 'value'
     title: string
     hint: string
     elements: 'buttons' | 'text' | 'any' | 'none'
@@ -128,6 +157,11 @@ export type GraphNode = {
 //   easingStyle and easingDirection (how it speeds up and slows down),
 //   waitToFinish (the next action waits until it's done).
 // - Wait: seconds.
+// - Compare: operator, and a and b (each side's number, unless a value
+//   wire brings one in).
+// - GetVariable: variable.
+// - SetVariable: variable, mode (set it, change it by an amount, or
+//   toggle it), value (the amount, unless a value wire brings one in).
 export type NodeSettings = {
   text?: string
   property?: LogicPropertyName | null
@@ -136,7 +170,21 @@ export type NodeSettings = {
   easingStyle?: EasingStyle
   easingDirection?: EasingDirection
   waitToFinish?: boolean
+  operator?: CompareOperator
+  a?: number
+  b?: number
+  variable?: VariableId | null
+  mode?: SetMode
 }
+
+// Compare's operators, as Luau writes them (~= is "not equal").
+export const COMPARE_OPERATORS = ['==', '~=', '<', '<=', '>', '>='] as const
+export type CompareOperator = (typeof COMPARE_OPERATORS)[number]
+
+// What Set variable does: set it to a value, change a number by an amount
+// (coins += 1), or toggle a true/false (isOpen = not isOpen).
+export const SET_MODES = ['set', 'change', 'toggle'] as const
+export type SetMode = (typeof SET_MODES)[number]
 
 // A node's settings with the defaults filled in. TweenService's own
 // default easing is Quad, Out (quick at first, gently settling).
@@ -148,36 +196,250 @@ export function settingsOf(node: GraphNode) {
     easingStyle: 'Quad',
     easingDirection: 'Out',
     waitToFinish: false,
+    operator: '==',
+    a: 0,
+    b: 0,
+    variable: null,
+    mode: 'set',
     ...node.settings,
   } satisfies NodeSettings
+}
+
+// ---------- Variables ----------
+
+// A variable belongs to the whole graph: every handler can read and change
+// it, and it keeps its value between presses (it's a local at the top of
+// the script). It holds a number or a true/false (boolean).
+export type VariableId = string
+export type ValueType = 'number' | 'boolean'
+
+export type LogicVariable = {
+  id: VariableId
+  name: string
+  type: ValueType
+  initial: number | boolean // its value when the game starts
+}
+
+// A plain value of a type (a variable's starting value, say).
+export const zeroOf = (type: ValueType) => (type === 'number' ? 0 : false)
+
+// `value` if it's of `type`, otherwise that type's zero.
+export function valueOfType(type: ValueType, value: unknown): number | boolean {
+  return typeof value === (type === 'number' ? 'number' : 'boolean')
+    ? (value as number | boolean)
+    : zeroOf(type)
+}
+
+// The variable a Get or Set variable node uses, if it's there.
+export function variableOf(
+  graph: LogicGraph,
+  node: GraphNode,
+): LogicVariable | null {
+  const id = settingsOf(node).variable
+  return id === null ? null : (graph.variables?.[id] ?? null)
+}
+
+// Set variable's mode, made to fit its variable: Change by is for numbers
+// and Toggle for true/false, so a mode that doesn't fit falls back to Set.
+export function setModeOf(graph: LogicGraph, node: GraphNode): SetMode {
+  const { mode } = settingsOf(node)
+  const type = variableOf(graph, node)?.type
+  if (mode === 'change' && type !== 'number') return 'set'
+  if (mode === 'toggle' && type !== 'boolean') return 'set'
+  return mode
 }
 
 // True if a kind has a property to pick (SetProperty and Tween).
 export const usesProperty = (kind: GraphNodeKind) =>
   kind === 'SetProperty' || kind === 'Tween'
 
-// "After `from`, do `to`." `to` is always an action. A graph node has one
-// way out, so at most one wire leaves it; many may arrive (two events can
-// lead to the same action).
+// A wire from one pin to another. `fromPin` and `toPin` name the pins;
+// left out, they're a flow wire's usual ones ("next" and "in"), which is
+// how files from before value wires (build 64) wrote every wire.
+// - A flow wire: "after `from` (or after it goes its True or False way),
+//   do `to`". At most one leaves each flow pin; many may arrive (two
+//   events can lead to the same action).
+// - A value wire: "`to`'s input pin `toPin` is `from`'s value". At most
+//   one arrives at each input; one value can go to many.
 export type Wire = {
   id: WireId
   from: GraphNodeId
   to: GraphNodeId
+  fromPin?: string
+  toPin?: string
 }
+
+export const fromPinOf = (wire: Wire) => wire.fromPin ?? 'next'
+export const toPinOf = (wire: Wire) => wire.toPin ?? 'in'
+export const isFlowWire = (wire: Wire) => toPinOf(wire) === 'in'
 
 export type LogicGraph = {
   nodes: Record<GraphNodeId, GraphNode>
   wires: Wire[]
+  variables?: Record<VariableId, LogicVariable>
 }
 
 export const isEvent = (node: GraphNode) =>
   GRAPH_NODE_KINDS[node.kind].role === 'event'
+export const isValueNode = (node: GraphNode) =>
+  GRAPH_NODE_KINDS[node.kind].role === 'value'
 
-// The action that happens after `id`, if a wire leads on from it.
-export function nextNode(graph: LogicGraph, id: GraphNodeId): GraphNode | null {
-  const wire = graph.wires.find((w) => w.from === id)
+// ---------- Pins ----------
+
+// A graph node's pins:
+// - flowIn: the "in" pin on its left (actions: something leads to it).
+// - flowOut: its ways out on the right: "next", or a Branch's "true" and
+//   "false".
+// - inputs: value pins on the left, each with the type it takes.
+// - output: the type of value it gives (a value node's "value" pin), or
+//   null for none.
+// Some depend on settings: a Set variable takes a value of its variable's
+// type (a number to change by), and a Get variable gives one.
+export type Pins = {
+  flowIn: boolean
+  flowOut: string[]
+  inputs: { pin: string; type: ValueType }[]
+  output: ValueType | null
+}
+
+export function pinsOf(graph: LogicGraph, node: GraphNode): Pins {
+  const role = GRAPH_NODE_KINDS[node.kind].role
+  const pins: Pins = {
+    flowIn: role === 'action',
+    flowOut: role === 'value' ? [] : ['next'],
+    inputs: [],
+    output: null,
+  }
+  switch (node.kind) {
+    case 'Branch':
+      pins.flowOut = ['true', 'false']
+      pins.inputs = [{ pin: 'condition', type: 'boolean' }]
+      break
+    case 'Compare':
+      pins.inputs = [
+        { pin: 'a', type: 'number' },
+        { pin: 'b', type: 'number' },
+      ]
+      pins.output = 'boolean'
+      break
+    case 'GetVariable':
+      pins.output = variableOf(graph, node)?.type ?? null
+      break
+    case 'SetVariable': {
+      const variable = variableOf(graph, node)
+      const mode = setModeOf(graph, node)
+      if (variable && mode !== 'toggle') {
+        pins.inputs = [{ pin: 'value', type: variable.type }]
+      }
+      break
+    }
+  }
+  return pins
+}
+
+// The type a value pin carries (an input's, or an output's for "value").
+function pinType(
+  graph: LogicGraph,
+  node: GraphNode,
+  pin: string,
+): ValueType | null {
+  const pins = pinsOf(graph, node)
+  if (pin === 'value' && pins.output) return pins.output
+  return pins.inputs.find((input) => input.pin === pin)?.type ?? null
+}
+
+// The graph node that happens after `id` by way of flow pin `pin`.
+export function nextNode(
+  graph: LogicGraph,
+  id: GraphNodeId,
+  pin = 'next',
+): GraphNode | null {
+  const wire = graph.wires.find(
+    (w) => w.from === id && isFlowWire(w) && fromPinOf(w) === pin,
+  )
   return wire ? (graph.nodes[wire.to] ?? null) : null
 }
+
+// The graph node whose value is wired into input `pin` of `id`, if any.
+export function valueSource(
+  graph: LogicGraph,
+  id: GraphNodeId,
+  pin: string,
+): GraphNode | null {
+  const wire = graph.wires.find(
+    (w) => w.to === id && !isFlowWire(w) && toPinOf(w) === pin,
+  )
+  return wire ? (graph.nodes[wire.from] ?? null) : null
+}
+
+// Every graph node `id` leads on to by flow wires, along all its ways.
+function flowReach(graph: LogicGraph, id: GraphNodeId): Set<GraphNodeId> {
+  const reached = new Set<GraphNodeId>()
+  const todo = [id]
+  while (todo.length > 0) {
+    const at = todo.pop()!
+    for (const wire of graph.wires) {
+      if (wire.from === at && isFlowWire(wire) && !reached.has(wire.to)) {
+        reached.add(wire.to)
+        todo.push(wire.to)
+      }
+    }
+  }
+  return reached
+}
+
+// Every graph node whose value flows into `id`, however indirectly.
+export function valueSources(
+  graph: LogicGraph,
+  id: GraphNodeId,
+): Set<GraphNodeId> {
+  const found = new Set<GraphNodeId>()
+  const todo = [id]
+  while (todo.length > 0) {
+    const at = todo.pop()!
+    for (const wire of graph.wires) {
+      if (wire.to === at && !isFlowWire(wire) && !found.has(wire.from)) {
+        found.add(wire.from)
+        todo.push(wire.from)
+      }
+    }
+  }
+  return found
+}
+
+// A wire as the editor asks for one: from a pin to a pin.
+export type Connection = {
+  from: GraphNodeId
+  fromPin: string
+  to: GraphNodeId
+  toPin: string
+}
+
+// True if a wire joins pins that exist and fit: a flow way out to an
+// action's "in", or a value to an input of the same type. Loops aren't
+// checked here (see canConnect).
+export function wireFits(graph: LogicGraph, wire: Connection): boolean {
+  const from = graph.nodes[wire.from]
+  const to = graph.nodes[wire.to]
+  if (!from || !to || from.id === to.id) return false
+  if (wire.toPin === 'in') {
+    return (
+      pinsOf(graph, from).flowOut.includes(wire.fromPin) &&
+      pinsOf(graph, to).flowIn
+    )
+  }
+  if (wire.fromPin !== 'value') return false
+  const type = pinsOf(graph, from).output
+  return type !== null && pinType(graph, to, wire.toPin) === type
+}
+
+// The wire as a Connection, its pins filled in.
+export const connectionOf = (wire: Wire): Connection => ({
+  from: wire.from,
+  fromPin: fromPinOf(wire),
+  to: wire.to,
+  toPin: toPinOf(wire),
+})
 
 // The actions an event sets off, in order, following the wires. Stops if
 // the wires loop back to a graph node already in the chain (the editor
@@ -268,18 +530,40 @@ export function elementProblem(
 }
 
 // What's wrong with a node's other settings, so it's left out of the
-// script, or null if nothing: SetProperty and Tween need a property, and
-// one their element has (from a hand-edited file, or a changed element).
+// script, or null if nothing:
+// - SetProperty and Tween need a property, and one their element has
+//   (from a hand-edited file, or a changed element).
+// - Get and Set variable need a variable.
+// - A Branch needs its condition wired.
+// - Whatever is wired into a node has to be usable itself.
 export function settingsProblem(
   doc: UiDocument,
   node: GraphNode,
 ): string | null {
-  if (!usesProperty(node.kind)) return null
-  const { property } = settingsOf(node)
-  if (property === null) return 'it has no property picked yet'
-  const element = node.element ? doc.nodes[node.element] : undefined
-  if (element && !propertyFits(element.className, property)) {
-    return `a ${element.className} has no ${property}`
+  const graph = doc.logic ?? { nodes: {}, wires: [] }
+  if (usesProperty(node.kind)) {
+    const { property } = settingsOf(node)
+    if (property === null) return 'it has no property picked yet'
+    const element = node.element ? doc.nodes[node.element] : undefined
+    if (element && !propertyFits(element.className, property)) {
+      return `a ${element.className} has no ${property}`
+    }
+  }
+  if (node.kind === 'GetVariable' || node.kind === 'SetVariable') {
+    const { variable } = settingsOf(node)
+    if (variable === null) return 'it has no variable picked yet'
+    if (!variableOf(graph, node)) return 'its variable was deleted'
+  }
+  if (node.kind === 'Branch' && !valueSource(graph, node.id, 'condition')) {
+    return 'nothing is wired into its condition yet'
+  }
+  // What's wired in. (Value wires can't loop, so this ends.)
+  for (const { pin } of pinsOf(graph, node).inputs) {
+    const source = valueSource(graph, node.id, pin)
+    if (source && !isUsable(doc, source)) {
+      const title = GRAPH_NODE_KINDS[source.kind].title
+      return `the “${title}” wired into it isn’t finished`
+    }
   }
   return null
 }
@@ -317,20 +601,15 @@ export function elementChoices(
   return found
 }
 
-// True if a wire may run from `from` to `to`: both exist, `to` is an
-// action (events only start chains), and it wouldn't make a loop (`from`
-// mustn't already come after `to`). A wire leaving `from` that's already
-// there is fine: the new one replaces it (see connectGraphNodes).
-export function canConnect(
-  graph: LogicGraph,
-  from: GraphNodeId,
-  to: GraphNodeId,
-): boolean {
-  const target = graph.nodes[to]
-  if (!graph.nodes[from] || !target || from === to || isEvent(target)) {
-    return false
-  }
-  return !chainFrom(graph, to).some((node) => node.id === from)
+// True if a wire may run between these pins: they fit (wireFits), and it
+// wouldn't make a loop: `from` mustn't already come after `to` (flow), or
+// take its value from `to` (value). A wire already on a flow way out or a
+// value input is fine: the new one replaces it (see connectGraphNodes).
+export function canConnect(graph: LogicGraph, wire: Connection): boolean {
+  if (!wireFits(graph, wire)) return false
+  return wire.toPin === 'in'
+    ? !flowReach(graph, wire.to).has(wire.from)
+    : !valueSources(graph, wire.from).has(wire.to)
 }
 
 // Graph nodes whose element was in `before` but is gone in `after` (it
@@ -348,8 +627,12 @@ export function lostReferences(
   )
 }
 
+// The roles in the order menus list them.
+const ROLES = ['event', 'action', 'value'] as const
+const roleOf = (kind: GraphNodeKind) => GRAPH_NODE_KINDS[kind].role
+
 // The node kinds the "Add node" menu lists for a search, events first,
-// matching the title, the hint or the kind's own name. `actionsOnly` when
+// then actions, then values, matching the title, the hint or the kind's own name. `actionsOnly` when
 // the new node will be wired after another (only actions can be). `keep`
 // narrows the list further, e.g. to the kinds that fit an element dropped
 // from the Explorer.
@@ -367,9 +650,5 @@ export function searchGraphKinds(
       const text = `${info.title} ${info.hint} ${kind}`.toLowerCase()
       return words.every((word) => text.includes(word))
     })
-    .sort(
-      (a, b) =>
-        Number(GRAPH_NODE_KINDS[a].role === 'action') -
-        Number(GRAPH_NODE_KINDS[b].role === 'action'),
-    )
+    .sort((a, b) => ROLES.indexOf(roleOf(a)) - ROLES.indexOf(roleOf(b)))
 }

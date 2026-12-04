@@ -6,12 +6,21 @@ import { createEmptyDocument } from '../model/document.ts'
 import {
   canConnect,
   canTarget,
+  connectionOf,
   type GraphNodeId,
   type GraphNodeKind,
+  isFlowWire,
+  type LogicGraph,
+  type LogicVariable,
   type NodeSettings,
   settingsOf,
   usesProperty,
+  type ValueType,
+  valueOfType,
+  type VariableId,
   type WireId,
+  wireFits,
+  zeroOf,
 } from '../model/graph.ts'
 import {
   type LogicPropertyName,
@@ -110,9 +119,16 @@ export type DocumentState = {
   ) => GraphNodeId
   // Moves graph nodes (a drag: group it with beginGroup/endGroup).
   moveGraphNodes: (moves: Record<GraphNodeId, { x: number; y: number }>) => void
-  // Wires `from` to `to`, replacing any wire already leaving `from`.
-  // Returns false (and changes nothing) if canConnect says no.
-  connectGraphNodes: (from: GraphNodeId, to: GraphNodeId) => boolean
+  // Wires pin `fromPin` of `from` to pin `toPin` of `to` (a flow wire's
+  // "next" and "in" if left out), replacing a wire already on that flow
+  // way out, or already bringing a value into that input. Returns false
+  // (and changes nothing) if canConnect says no.
+  connectGraphNodes: (
+    from: GraphNodeId,
+    to: GraphNodeId,
+    fromPin?: string,
+    toPin?: string,
+  ) => boolean
   // Deletes graph nodes (with every wire touching them) and wires.
   deleteGraphItems: (nodeIds: GraphNodeId[], wireIds: WireId[]) => void
   // Points a graph node at an element (its element reference). Returns
@@ -125,6 +141,16 @@ export type DocumentState = {
   // Picks the property a SetProperty or Tween node changes. Its value
   // starts as the element's current one (see startingValue).
   setGraphNodeProperty: (id: GraphNodeId, property: LogicPropertyName) => void
+  // The graph's variables (see LogicVariable). Adding one returns its id.
+  addVariable: (type?: ValueType) => VariableId
+  // Renames it, or changes its type (its starting value then resets) or
+  // starting value.
+  updateVariable: (
+    id: VariableId,
+    changes: Partial<Omit<LogicVariable, 'id'>>,
+  ) => void
+  // Deletes it: graph nodes that used it ask for another.
+  deleteVariable: (id: VariableId) => void
 }
 
 // How many undo steps to keep. Old versions share every unchanged node with
@@ -154,6 +180,14 @@ function removeFromParent(doc: UiDocument, node: UiNode) {
 // Drops selected ids that no longer exist (after a delete, undo or redo).
 function keepExistingSelection(state: DocumentState) {
   state.selection = state.selection.filter((id) => state.document.nodes[id])
+}
+
+// Drops wires that no longer fit their pins (after a variable changed
+// type, say, a value wire may carry the wrong one). Only touches the list
+// if one goes, so an edit that changes nothing saves no undo step.
+function pruneWires(logic: LogicGraph) {
+  const kept = logic.wires.filter((w) => wireFits(logic, connectionOf(w)))
+  if (kept.length !== logic.wires.length) logic.wires = kept
 }
 
 // Saves `before` as an undo step. A new edit makes the redo list meaningless.
@@ -449,15 +483,40 @@ export function createDocumentStore(
           })
         },
 
-        connectGraphNodes: (from, to) => {
+        connectGraphNodes: (from, to, fromPin = 'next', toPin = 'in') => {
           const graph = get().document.logic
-          if (!graph || !canConnect(graph, from, to)) return false
+          const wanted = { from, fromPin, to, toPin }
+          if (!graph || !canConnect(graph, wanted)) return false
+          const flow = toPin === 'in'
           change((doc) => {
             const logic = doc.logic!
+            const same = (w: (typeof logic.wires)[number]) => {
+              const c = connectionOf(w)
+              return (
+                c.from === from &&
+                c.fromPin === fromPin &&
+                c.to === to &&
+                c.toPin === toPin
+              )
+            }
             // Already wired just so: nothing to do.
-            if (logic.wires.some((w) => w.from === from && w.to === to)) return
-            logic.wires = logic.wires.filter((w) => w.from !== from)
-            logic.wires.push({ id: createId(), from, to })
+            if (logic.wires.some(same)) return
+            // The wire it replaces: the one on that way out (flow), or
+            // into that input (value).
+            logic.wires = logic.wires.filter((w) => {
+              const c = connectionOf(w)
+              return flow
+                ? !(isFlowWire(w) && c.from === from && c.fromPin === fromPin)
+                : !(!isFlowWire(w) && c.to === to && c.toPin === toPin)
+            })
+            // The usual flow pins are left out, as files have always had.
+            logic.wires.push({
+              id: createId(),
+              from,
+              to,
+              ...(fromPin !== 'next' && { fromPin }),
+              ...(toPin !== 'in' && { toPin }),
+            })
           })
           return true
         },
@@ -475,8 +534,14 @@ export function createDocumentStore(
             // change, and would save an undo step that does nothing).
             if (kept.length !== logic.wires.length) logic.wires = kept
             for (const id of nodes) delete logic.nodes[id]
-            // An empty graph goes away, so the file doesn't keep an empty one.
-            if (Object.keys(logic.nodes).length === 0) delete doc.logic
+            // An empty graph goes away, so the file doesn't keep an empty
+            // one (unless it still has variables).
+            if (
+              Object.keys(logic.nodes).length === 0 &&
+              Object.keys(logic.variables ?? {}).length === 0
+            ) {
+              delete doc.logic
+            }
           })
         },
 
@@ -518,6 +583,61 @@ export function createDocumentStore(
           change((doc) => {
             const target = doc.logic!.nodes[id]
             target.settings = { ...target.settings, ...settings }
+            // A new variable or mode can change what a pin takes.
+            pruneWires(doc.logic!)
+          })
+        },
+
+        addVariable: (type = 'number') => {
+          const id = createId()
+          change((doc) => {
+            doc.logic ??= { nodes: {}, wires: [] }
+            const variables = (doc.logic.variables ??= {})
+            // "Variable1", "Variable2"... the first not taken.
+            const names = new Set(Object.values(variables).map((v) => v.name))
+            let n = 1
+            while (names.has(`Variable${n}`)) n++
+            variables[id] = {
+              id,
+              name: `Variable${n}`,
+              type,
+              initial: zeroOf(type),
+            }
+          })
+          return id
+        },
+
+        updateVariable: (id, changes) => {
+          const variable = get().document.logic?.variables?.[id]
+          if (!variable) return
+          const next = { ...variable, ...changes }
+          // A new type starts from that type's zero.
+          if (changes.type && changes.type !== variable.type) {
+            next.initial = zeroOf(changes.type)
+          }
+          next.initial = valueOfType(next.type, next.initial)
+          if (JSON.stringify(next) === JSON.stringify(variable)) return
+          change((doc) => {
+            doc.logic!.variables![id] = next
+            pruneWires(doc.logic!)
+          })
+        },
+
+        deleteVariable: (id) => {
+          if (!get().document.logic?.variables?.[id]) return
+          change((doc) => {
+            const logic = doc.logic!
+            delete logic.variables![id]
+            for (const node of Object.values(logic.nodes)) {
+              if (node.settings?.variable === id) node.settings.variable = null
+            }
+            pruneWires(logic)
+            if (Object.keys(logic.variables!).length === 0) {
+              delete logic.variables
+            }
+            if (Object.keys(logic.nodes).length === 0 && !logic.variables) {
+              delete doc.logic
+            }
           })
         },
 

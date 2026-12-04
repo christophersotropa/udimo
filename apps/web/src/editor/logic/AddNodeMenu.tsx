@@ -6,6 +6,9 @@ import {
 } from '../../model/graph.ts'
 import { menuKeys, useFloatingMenu } from './useFloatingMenu.ts'
 
+const ROLE_HEADINGS = { event: 'Events', action: 'Actions', value: 'Values' }
+const ROLE_DOTS = { event: 'bg-event', action: 'bg-action', value: 'bg-muted' }
+
 // The "Add node" menu: a search box, then every kind of graph node,
 // events first, each with a one-line hint. It opens where you right-click
 // the graph (or where you let go of a wire you dragged into empty space,
@@ -83,7 +86,7 @@ export function AddNodeMenu({
               {/* A heading before the first of each role. */}
               {(!previous || GRAPH_NODE_KINDS[previous].role !== info.role) && (
                 <p className="px-3 pt-1.5 pb-0.5 text-note text-muted">
-                  {info.role === 'event' ? 'Events' : 'Actions'}
+                  {ROLE_HEADINGS[info.role]}
                 </p>
               )}
               <button
@@ -97,9 +100,7 @@ export function AddNodeMenu({
               >
                 <span
                   aria-hidden
-                  className={`mt-1.5 size-2 shrink-0 rounded-full ${
-                    info.role === 'event' ? 'bg-event' : 'bg-action'
-                  }`}
+                  className={`mt-1.5 size-2 shrink-0 rounded-full ${ROLE_DOTS[info.role]}`}
                 />
                 <span className="min-w-0">
                   <span className="block text-body text-ink">{info.title}</span>

@@ -64,6 +64,10 @@
      role never looks like a selection. */
   --color-event: #4cb782;
   --color-action: #9d86e9;
+  /* The two kinds of value a value wire carries: numbers and true/false
+     (booleans). Value pins and wires take their type's colour. */
+  --color-number: #56b6c2;
+  --color-boolean: #e5809b;
   /* Luau in the logic graph's code preview, in the spirit of Studio's dark
      script editor, so the code looks the way it will in Studio. */
   --color-code-keyword: #f86d7c;
@@ -218,4 +222,27 @@ dialog::backdrop {
 .logic-graph .react-flow__node.element-drop-no > div {
   outline: 2px solid var(--color-danger);
   outline-offset: 2px;
+}
+/* Value pins (filled with their type's colour) and value wires (drawn in
+   it), so a number can't be mistaken for a true/false, or for a flow wire
+   (LogicEditor, GraphNodeView). */
+.logic-graph .graph-handle.value-pin {
+  width: 9px;
+  height: 9px;
+  border-width: 0;
+}
+.logic-graph .graph-handle.value-pin.number {
+  background-color: var(--color-number);
+}
+.logic-graph .graph-handle.value-pin.boolean {
+  background-color: var(--color-boolean);
+}
+.logic-graph .react-flow__edge.value-wire.number path {
+  stroke: var(--color-number);
+}
+.logic-graph .react-flow__edge.value-wire.boolean path {
+  stroke: var(--color-boolean);
+}
+.logic-graph .react-flow__edge.value-wire.selected path {
+  stroke: var(--color-select);
 }
