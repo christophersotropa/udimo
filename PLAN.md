@@ -77,7 +77,7 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
   - **The graph editor sits behind a Design / Logic switch in the top bar** (to be reviewed once it's in use).
   - **Intuitive but professional.** Wires show the order things happen in; each node's settings live inside it. Value wires only come with logic (build 64).
   - **Element references are by id** (build 61). Renaming or moving an element can't break the graph: the node follows it, and the script finds it by its new name at export. What can break it is a rename that gives two siblings the same name, so that's an export warning when the graph uses one. Deleting an element leaves its graph nodes marked "Element deleted" (undo brings it back), with a status bar notice and an export warning.
-- Interaction presets later, as ready-made graphs: this button opens that frame, tabs, toggles, close buttons
+- ~~Interaction presets as ready-made graphs~~: dropped in December 2026 (build 65 was built, then not merged). Building the graph by hand stays the way in.
 - Hover and press states
 - Tween animations on a simple timeline (TweenService)
 - A generated LocalScript ships inside the export
@@ -320,4 +320,4 @@ Phase 4's first part (see its decisions above). Hover and press states, the twee
 | 62  | Live code preview beside the graph, highlighting the selected node's lines                                                                                   | `feat(logic): live code preview`                      |
 | 63  | More actions: set text, set a property, tween (TweenService), wait                                                                                           | `feat(logic): text, property, tween and wait actions` |
 | 64  | Logic: branch, compare, variables, with value wires                                                                                                          | `feat(logic): branches, comparisons and variables`    |
-| 65  | Presets as ready-made graphs: open a frame, close button, tabs, toggle                                                                                       | `feat(logic): interaction presets`                    |
+| 65  | ~~Presets as ready-made graphs: open a frame, close button, tabs, toggle~~ Dropped (Dec 2026): built, then not merged                                        | none                                                  |
