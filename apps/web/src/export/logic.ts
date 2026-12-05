@@ -30,6 +30,11 @@ import type { Value } from './instances.ts'
 import { luauString } from './luauString.ts'
 import { luauValue, num } from './luauValue.ts'
 import { looksOf, stateSeconds } from '../model/states.ts'
+import {
+  animatedElements,
+  animationLength,
+  playableTracks,
+} from '../model/animations.ts'
 import type { NodeId, UiDocument } from '../model/types.ts'
 import { AMBIGUOUS_NOTE, elementPath, luauIdentifier } from './scripts.ts'
 
@@ -146,6 +151,7 @@ const ACTIONS: Partial<
   },
   Wait: (node) => [`task.wait(${num(settingsOf(node).seconds)})`],
   FireServer: (_, remote) => [`${remote}:FireServer()`],
+  PlayAnimation: (_, animation) => [`playAnimation(${animation})`],
 }
 
 // Every element's place in Explorer order (top to bottom), so the script
@@ -297,6 +303,23 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     if (usesRemote(node.kind)) addTo(remoteUsers, remoteOf(node), node.id)
   }
   const remotes = [...remoteUsers.keys()].sort()
+  // The animations played, in the order they were made, with the Play
+  // nodes that play each; the elements they move need locals too.
+  const animationUsers = new Map<string, GraphNodeId[]>()
+  for (const node of written) {
+    const id = node.kind === 'PlayAnimation' ? settingsOf(node).animation : null
+    if (id) addTo(animationUsers, id, node.id)
+  }
+  const animations = Object.values(doc.animations ?? {}).filter((a) =>
+    animationUsers.has(a.id),
+  )
+  for (const animation of animations) {
+    for (const element of animatedElements(doc, animation)) {
+      for (const id of animationUsers.get(animation.id)!) {
+        addTo(elementUsers, element, id)
+      }
+    }
+  }
   // An element with looks needs its local too (no graph node uses it).
   for (const id of styled) {
     if (!elementUsers.has(id)) elementUsers.set(id, [])
@@ -311,6 +334,7 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     'tween',
     'TweenService',
     'ReplicatedStorage',
+    'playAnimation',
     'addLooks',
   ])
   const lines: { text: string; from: GraphNodeId[] }[] = []
@@ -321,7 +345,7 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   // TweenService, if any action tweens or any element has looks: a
   // Roblox service, fetched once.
   const tweens = written.filter((node) => node.kind === 'Tween')
-  if (tweens.length > 0 || styled.length > 0) {
+  if (tweens.length > 0 || styled.length > 0 || animations.length > 0) {
     write(
       tweens.map((node) => node.id),
       'local TweenService = game:GetService("TweenService")',
@@ -405,6 +429,49 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     }
   }
 
+  // Animations: the helper once, then each animation as a table of its
+  // tracks and keyframes.
+  const animationNames = new Map<string, string>()
+  if (animations.length > 0) write([], '', ...ANIMATION_HELPER)
+  for (const animation of animations) {
+    const from = animationUsers.get(animation.id)!
+    // "SlideIn" gives slideInAnimation; "Animation1" stays animation1.
+    const base = /animation$/i.test(animation.name)
+      ? animation.name
+      : `${animation.name} Animation`
+    const name = luauIdentifier(base, used, 'animation')
+    animationNames.set(animation.id, name)
+    const tracks = playableTracks(doc, animation)
+    const length = animationLength({ ...animation, tracks })
+    write([], '')
+    write(
+      from,
+      `-- ${luauString(animation.name)}`,
+      `local ${name} = {`,
+      // A loop with no length would spin without pause, so it doesn't.
+      `\tloop = ${animation.loop && length > 0},`,
+      `\tlength = ${num(length)},`,
+      '\trun = 0,',
+      '\ttracks = {',
+    )
+    for (const track of tracks) {
+      write(
+        from,
+        '\t\t{',
+        `\t\t\telement = ${elementNames.get(track.element)},`,
+        `\t\t\tproperty = ${luauString(track.property)},`,
+        '\t\t\tkeys = {',
+        ...track.keyframes.map(
+          (key) =>
+            `\t\t\t\t{ time = ${num(key.time)}, value = ${logicValue(track.property, key.value)}, style = Enum.EasingStyle.${key.easingStyle}, direction = Enum.EasingDirection.${key.easingDirection} },`,
+        ),
+        '\t\t\t},',
+        '\t\t},',
+      )
+    }
+    write(from, '\t},', '}')
+  }
+
   // A value as Luau: what's wired into pin `pin` of `node`, or the value
   // typed into the node.
   const expression = (node: GraphNode, pin: string): string => {
@@ -464,7 +531,9 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
         const subject =
           node.kind === 'FireServer'
             ? remoteNames.get(remoteOf(node))!
-            : elementOf(node)
+            : node.kind === 'PlayAnimation'
+              ? animationNames.get(settingsOf(node).animation!)!
+              : elementOf(node)
         const code = ACTIONS[node.kind]!(node, subject)
         write(from, ...code.map((line) => tab + line))
       }
@@ -509,9 +578,9 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
 
 // The comment at the top of the script.
 export const HEADER = [
-  "-- Made with Udimo from this ScreenGui's logic graph and its hover and",
-  '-- press looks. To change what it does, edit them in Udimo and export',
-  '-- again: changes made here are replaced by the next export.',
+  "-- Made with Udimo from this ScreenGui's logic graph, hover and press",
+  '-- looks and animations. To change what it does, edit them in Udimo and',
+  '-- export again: changes made here are replaced by the next export.',
 ]
 
 // The helper that gives an element its hover and press looks: it keeps
@@ -545,6 +614,40 @@ const LOOKS_HELPER = [
   '\t\telement.MouseButton1Up:Connect(function()',
   '\t\t\tpressed = false',
   '\t\t\tupdate()',
+  '\t\tend)',
+  '\tend',
+  'end',
+]
+
+// The helper that plays an animation: every track at once, each in its
+// own thread (task.spawn), tweening from keyframe to keyframe and waiting
+// for each tween to finish. `run` counts plays, so playing it again stops
+// the older run at its next keyframe instead of both fighting.
+const ANIMATION_HELPER = [
+  '-- Animations: each track tweens its property from keyframe to keyframe,',
+  '-- all tracks at once. Playing one again starts it over (the run it',
+  '-- replaces stops at its next keyframe).',
+  'local function playAnimation(animation)',
+  '\tanimation.run += 1',
+  '\tlocal run = animation.run',
+  '\tfor _, track in ipairs(animation.tracks) do',
+  '\t\ttask.spawn(function()',
+  '\t\t\trepeat',
+  '\t\t\t\tlocal elapsed = 0',
+  '\t\t\t\tfor _, key in ipairs(track.keys) do',
+  '\t\t\t\t\tif animation.run ~= run then',
+  '\t\t\t\t\t\treturn',
+  '\t\t\t\t\tend',
+  '\t\t\t\t\tlocal info = TweenInfo.new(key.time - elapsed, key.style, key.direction)',
+  '\t\t\t\t\tlocal tween = TweenService:Create(track.element, info, { [track.property] = key.value })',
+  '\t\t\t\t\ttween:Play()',
+  '\t\t\t\t\ttween.Completed:Wait()',
+  '\t\t\t\t\telapsed = key.time',
+  '\t\t\t\tend',
+  '\t\t\t\tif animation.loop then',
+  '\t\t\t\t\ttask.wait(animation.length - elapsed)',
+  '\t\t\t\tend',
+  '\t\t\tuntil not animation.loop or animation.run ~= run',
   '\t\tend)',
   '\tend',
   'end',

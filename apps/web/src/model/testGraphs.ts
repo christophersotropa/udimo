@@ -1,6 +1,6 @@
 import { createDocumentStore } from '../store/documentStore.ts'
 import type { GraphNode, GraphNodeKind, LogicGraph } from './graph.ts'
-import type { NodeId, UiDocument } from './types.ts'
+import type { NodeId, UiAnimation, UiDocument } from './types.ts'
 
 // Shared test setup for the logic graph (not used by the app): a small shop
 // UI, and a quick way to write a graph for it.
@@ -89,3 +89,42 @@ export const wire = (
   ...(fromPin && { fromPin }),
   ...(toPin && { toPin }),
 })
+
+// The shop with an animation that slides ShopWindow in: Position to the
+// middle by 0.3 s (Quad Out), then a little bounce up by 0.5 s.
+export function slideInDocument() {
+  const shop = shopDocument()
+  const animation: UiAnimation = {
+    id: 'a1',
+    name: 'SlideIn',
+    loop: false,
+    tracks: [
+      {
+        id: 't1',
+        element: shop.window,
+        property: 'Position',
+        keyframes: [
+          {
+            id: 'k2',
+            time: 0.5,
+            value: { xs: 0.5, xo: 0, ys: 0.45, yo: 0 },
+            easingStyle: 'Back',
+            easingDirection: 'Out',
+          },
+          {
+            id: 'k1',
+            time: 0.3,
+            value: { xs: 0.5, xo: 0, ys: 0.5, yo: 0 },
+            easingStyle: 'Quad',
+            easingDirection: 'Out',
+          },
+        ],
+      },
+    ],
+  }
+  return {
+    ...shop,
+    animation,
+    doc: { ...shop.doc, animations: { a1: animation } } as UiDocument,
+  }
+}

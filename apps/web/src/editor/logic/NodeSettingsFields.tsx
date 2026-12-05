@@ -162,6 +162,17 @@ export function NodeSettingsFields({
     )
   }
 
+  if (node.kind === 'PlayAnimation') {
+    rows.push(
+      <Field key="animation" label="Plays">
+        <AnimationSelect
+          value={s.animation}
+          onChange={(animation) => update({ animation })}
+        />
+      </Field>,
+    )
+  }
+
   if (usesRemote(node.kind)) {
     rows.push(
       <Field key="remote" label="Remote">
@@ -546,5 +557,40 @@ function RemoteNameField({
         ))}
       </datalist>
     </>
+  )
+}
+
+// The animation dropdown, by name, in the order they were made. Until one
+// is picked it says so (or, with none made yet, that there are none).
+function AnimationSelect({
+  value,
+  onChange,
+}: {
+  value: string | null
+  onChange: (id: string) => void
+}) {
+  // The animations object itself, which only changes when they do. (A
+  // list made inside the selector would be new on every read, and React
+  // would redraw forever.)
+  const byId = useDocumentStore((state) => state.document.animations)
+  const animations = Object.values(byId ?? {})
+  return (
+    <select
+      aria-label="Animation"
+      value={
+        value !== null && animations.some((a) => a.id === value) ? value : ''
+      }
+      onChange={(event) => onChange(event.target.value)}
+      className="h-6 w-full min-w-0 rounded-sm bg-app pr-1 pl-1.5 text-xs text-ink ring-1 ring-line outline-none hover:ring-hover focus:ring-accent"
+    >
+      <option value="" disabled>
+        {animations.length === 0 ? 'No animations yet' : 'Pick an animation'}
+      </option>
+      {animations.map((a) => (
+        <option key={a.id} value={a.id}>
+          {a.name}
+        </option>
+      ))}
+    </select>
   )
 }

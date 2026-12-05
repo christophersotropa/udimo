@@ -34,10 +34,18 @@ import {
   type Wire,
   wireFits,
 } from './graph.ts'
-import { isLogicProperty, isValueOf } from './logicProperties.ts'
+import {
+  isLogicProperty,
+  isValueOf,
+  LOGIC_PROPERTIES,
+  type LogicPropertyName,
+} from './logicProperties.ts'
 import { STATE_PROPERTIES, type StateProperty } from './states.ts'
 import { isSafeImageDataUrl, withUsedImagesOnly } from './previewImages.ts'
 import type {
+  AnimationTrack,
+  Keyframe,
+  UiAnimation,
   ElementStates,
   StateProps,
   ClassName,
@@ -493,6 +501,10 @@ function readNodeSettings(value: unknown): NodeSettings | undefined {
     if (v.variable !== null && !isString(v.variable)) broken()
     settings.variable = v.variable as string | null
   }
+  if (v.animation !== undefined) {
+    if (v.animation !== null && !isString(v.animation)) broken()
+    settings.animation = v.animation as string | null
+  }
   if (v.remote !== undefined) {
     if (!isString(v.remote)) broken()
     settings.remote = v.remote as string
@@ -703,5 +715,83 @@ function readDocument(value: unknown): UiDocument {
   if (Object.keys(images).length > 0) doc.images = images
   const logic = readLogic(value.logic, nodes)
   if (logic) doc.logic = logic
+  const animations = readAnimations(value.animations, nodes)
+  if (animations) doc.animations = animations
   return doc
+}
+
+// The keyframe animations (UiAnimation), each checked. A track for an
+// element that isn't there, or a property this version can't animate, is
+// dropped; anything the wrong shape fails the file. Keyframes are put in
+// time order. undefined when there are none.
+function readAnimations(
+  value: unknown,
+  nodes: Record<NodeId, UiNode>,
+): Record<string, UiAnimation> | undefined {
+  if (value === undefined) return undefined
+  const broken = () => fail('An animation can’t be read.')
+  if (!isRecord(value)) broken()
+  const animations: Record<string, UiAnimation> = {}
+  for (const [id, raw] of Object.entries(value as JsonRecord)) {
+    if (!isSafeId(id) || !isRecord(raw) || raw.id !== id) broken()
+    const a = raw as JsonRecord
+    if (!isString(a.name) || !isBoolean(a.loop) || !Array.isArray(a.tracks)) {
+      broken()
+    }
+    const tracks: AnimationTrack[] = []
+    for (const rawTrack of a.tracks as unknown[]) {
+      if (!isRecord(rawTrack)) broken()
+      const t = rawTrack as JsonRecord
+      if (
+        !isString(t.id) ||
+        !isSafeId(t.id) ||
+        !isString(t.element) ||
+        !isString(t.property) ||
+        !Array.isArray(t.keyframes)
+      ) {
+        broken()
+      }
+      const property = t.property as string
+      const keep =
+        Object.hasOwn(nodes, t.element as string) &&
+        isLogicProperty(property) &&
+        LOGIC_PROPERTIES[property].tween
+      const keyframes: Keyframe[] = []
+      for (const rawKey of t.keyframes as unknown[]) {
+        if (!isRecord(rawKey)) broken()
+        const k = rawKey as JsonRecord
+        if (
+          !isString(k.id) ||
+          !isNonNegative(k.time) ||
+          !isOneOf(EASING_STYLE)(k.easingStyle) ||
+          !isOneOf(EASING_DIRECTION)(k.easingDirection) ||
+          (keep && !isValueOf(property as LogicPropertyName, k.value))
+        ) {
+          broken()
+        }
+        keyframes.push({
+          id: k.id as string,
+          time: k.time as number,
+          value: k.value as Keyframe['value'],
+          easingStyle: k.easingStyle as Keyframe['easingStyle'],
+          easingDirection: k.easingDirection as Keyframe['easingDirection'],
+        })
+      }
+      if (!keep) continue
+      keyframes.sort((x, y) => x.time - y.time)
+      tracks.push({
+        id: t.id as string,
+        element: t.element as string,
+        property: property as LogicPropertyName,
+        keyframes,
+      })
+    }
+    animations[id] = {
+      id,
+      name: a.name as string,
+      loop: a.loop as boolean,
+      tracks,
+    }
+  }
+  return animations
 }

@@ -652,4 +652,24 @@ describe('the logic graph', () => {
     s().deleteGraphItems([pressed, show, hide], [])
     expect(s().document.logic).toMatchObject({ nodes: {}, wires: [] })
   })
+
+  it('makes, changes and deletes animations', () => {
+    const { s } = setup()
+    const id = s().addAnimation()
+    expect(s().document.animations![id]).toEqual({
+      id,
+      name: 'Animation1',
+      loop: false,
+      tracks: [],
+    })
+    const play = s().addGraphNode('PlayAnimation', { x: 0, y: 300 })
+    s().updateGraphNodeSettings(play, { animation: id })
+    const steps = s().past.length
+    s().updateAnimation(id, { loop: true })
+    s().updateAnimation(id, { loop: true }) // no change, no step
+    expect(s().past).toHaveLength(steps + 1)
+    s().deleteAnimation(id)
+    expect(s().document.animations).toBeUndefined()
+    expect(s().document.logic!.nodes[play].settings?.animation).toBeNull()
+  })
 })
