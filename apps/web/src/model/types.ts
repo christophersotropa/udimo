@@ -1,4 +1,5 @@
 import type { LogicGraph } from './graph.ts'
+import type { LogicPropertyName, LogicValue } from './logicProperties.ts'
 import type {
   ApplyStrokeMode,
   AutomaticSize,
@@ -374,4 +375,37 @@ export type UiDocument = {
   // What the UI does when it's used (see model/graph.ts), exported as a
   // LocalScript. Missing until the first graph node is added.
   logic?: LogicGraph
+  // Keyframe animations, by id (see model/animations.ts), played by the
+  // logic graph's "Play animation" node. Missing until the first is made.
+  animations?: Record<string, UiAnimation>
+}
+
+// ---------- Animations ----------
+
+// One moment in a track: the value the property reaches at `time`
+// (seconds from the start), and how it gets there from the keyframe
+// before (its easing: EasingStyle says the curve, EasingDirection which
+// end it's gentle at).
+export type Keyframe = {
+  id: string
+  time: number
+  value: LogicValue
+  easingStyle: EasingStyle
+  easingDirection: EasingDirection
+}
+
+// One element's property over time, its keyframes in time order.
+export type AnimationTrack = {
+  id: string
+  element: NodeId
+  property: LogicPropertyName
+  keyframes: Keyframe[]
+}
+
+// An animation: tracks that play together, once or over and over.
+export type UiAnimation = {
+  id: string
+  name: string
+  loop: boolean
+  tracks: AnimationTrack[]
 }

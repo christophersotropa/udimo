@@ -4,6 +4,7 @@ import {
   chain,
   node,
   shopDocument,
+  slideInDocument,
   together,
   wire,
   withLogic,
@@ -633,5 +634,70 @@ describe('RemoteEvents', () => {
     const compiled = compileLogic(doc)!
     expect(compiled.source).not.toContain('FireServer')
     expect(compiled.remotes).toEqual(['ShowReward'])
+  })
+})
+
+describe('animations', () => {
+  // Pressing Buy plays SlideIn.
+  function playing() {
+    const { doc, buy } = slideInDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        press: node('press', 'Activated', undefined, buy),
+        play: node('play', 'PlayAnimation', { animation: 'a1' }),
+      },
+      wires: [wire('press', 'play')],
+    }
+    return withLogic(doc, logic)
+  }
+
+  it('writes the helper and the animation’s keyframes, in time order', () => {
+    const source = logicScriptSource(playing())!
+    expect(source).toContain(
+      'local TweenService = game:GetService("TweenService")',
+    )
+    expect(source.match(/local function playAnimation/g)).toHaveLength(1)
+    expect(source).toContain(
+      [
+        '-- "SlideIn"',
+        'local slideInAnimation = {',
+        '\tloop = false,',
+        '\tlength = 0.5,',
+        '\trun = 0,',
+        '\ttracks = {',
+        '\t\t{',
+        '\t\t\telement = shopWindow,',
+        '\t\t\tproperty = "Position",',
+        '\t\t\tkeys = {',
+        '\t\t\t\t{ time = 0.3, value = UDim2.new(0.5, 0, 0.5, 0), style = Enum.EasingStyle.Quad, direction = Enum.EasingDirection.Out },',
+        '\t\t\t\t{ time = 0.5, value = UDim2.new(0.5, 0, 0.45, 0), style = Enum.EasingStyle.Back, direction = Enum.EasingDirection.Out },',
+        '\t\t\t},',
+        '\t\t},',
+        '\t},',
+        '}',
+      ].join('\n'),
+    )
+    expect(source).toContain(
+      'buyButton.Activated:Connect(function()\n\tplayAnimation(slideInAnimation)\nend)',
+    )
+  })
+
+  it('loops only when it has a length', () => {
+    const doc = playing()
+    doc.animations!.a1 = { ...doc.animations!.a1, loop: true }
+    expect(logicScriptSource(doc)).toContain('\tloop = true,')
+    doc.animations!.a1.tracks[0].keyframes =
+      doc.animations!.a1.tracks[0].keyframes.map((k) => ({ ...k, time: 0 }))
+    expect(logicScriptSource(doc)).toContain('\tloop = false,')
+  })
+
+  it('leaves out a Play animation with nothing to play, and says why', () => {
+    const doc = playing()
+    doc.animations!.a1 = { ...doc.animations!.a1, tracks: [] }
+    const compiled = compileLogic(doc)
+    expect(compiled).toBeNull()
+    expect(leftOutReason(doc, compiled, 'play')).toBe(
+      '“SlideIn” has nothing to play yet',
+    )
   })
 })

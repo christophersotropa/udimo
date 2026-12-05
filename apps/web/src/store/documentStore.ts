@@ -2,6 +2,7 @@ import { produce } from 'immer'
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { createId } from '../lib/ids.ts'
+import { newAnimationName } from '../model/animations.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import {
   canConnect,
@@ -37,6 +38,7 @@ import type {
   NodeId,
   PreviewImage,
   Props,
+  UiAnimation,
   UiDocument,
   UiNode,
 } from '../model/types.ts'
@@ -155,6 +157,16 @@ export type DocumentState = {
   ) => void
   // Deletes it: graph nodes that used it ask for another.
   deleteVariable: (id: VariableId) => void
+  // The keyframe animations (see model/animations.ts). Adding one returns
+  // its id; changing one merges in what's given (its whole track list, if
+  // given); deleting one leaves the Play animation nodes that played it
+  // asking for another.
+  addAnimation: () => string
+  updateAnimation: (
+    id: string,
+    changes: Partial<Omit<UiAnimation, 'id'>>,
+  ) => void
+  deleteAnimation: (id: string) => void
 }
 
 // How many undo steps to keep. Old versions share every unchanged node with
@@ -634,6 +646,42 @@ export function createDocumentStore(
           change((doc) => {
             doc.logic!.variables![id] = next
             pruneWires(doc.logic!)
+          })
+        },
+
+        addAnimation: () => {
+          const id = createId()
+          change((doc) => {
+            doc.animations ??= {}
+            doc.animations[id] = {
+              id,
+              name: newAnimationName(doc),
+              loop: false,
+              tracks: [],
+            }
+          })
+          return id
+        },
+
+        updateAnimation: (id, changes) => {
+          const animation = get().document.animations?.[id]
+          if (!animation) return
+          const next = { ...animation, ...structuredClone(changes), id }
+          if (JSON.stringify(next) === JSON.stringify(animation)) return
+          change((doc) => {
+            doc.animations![id] = next
+          })
+        },
+
+        deleteAnimation: (id) => {
+          if (!get().document.animations?.[id]) return
+          change((doc) => {
+            delete doc.animations![id]
+            if (Object.keys(doc.animations!).length === 0) delete doc.animations
+            for (const node of Object.values(doc.logic?.nodes ?? {})) {
+              if (node.settings?.animation === id)
+                node.settings.animation = null
+            }
           })
         },
 

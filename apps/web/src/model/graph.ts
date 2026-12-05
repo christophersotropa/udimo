@@ -1,3 +1,4 @@
+import { playableTracks } from './animations.ts'
 import { isTextClass } from './classes.ts'
 import type { EasingDirection, EasingStyle } from './enums.ts'
 import {
@@ -131,6 +132,12 @@ export const GRAPH_NODE_KINDS = {
     hint: 'Pause before the next action',
     elements: 'none',
   },
+  PlayAnimation: {
+    role: 'action',
+    title: 'Play animation',
+    hint: 'Play a keyframe animation (again from the start if it’s playing)',
+    elements: 'none',
+  },
   FireServer: {
     role: 'action',
     title: 'Tell the server',
@@ -222,6 +229,8 @@ export type NodeSettings = {
   // Tell the server, When the server says: the RemoteEvent's name, in
   // ReplicatedStorage.
   remote?: string
+  // Play animation: which animation (an id in UiDocument.animations).
+  animation?: string | null
 }
 
 // Compare's operators, as Luau writes them (~= is "not equal").
@@ -249,6 +258,7 @@ export function settingsOf(node: GraphNode) {
     variable: null,
     mode: 'set',
     remote: '',
+    animation: null,
     ...node.settings,
   } satisfies NodeSettings
 }
@@ -633,6 +643,15 @@ export function settingsProblem(
     const { variable } = settingsOf(node)
     if (variable === null) return 'it has no variable picked yet'
     if (!variableOf(graph, node)) return 'its variable was deleted'
+  }
+  if (node.kind === 'PlayAnimation') {
+    const { animation: id } = settingsOf(node)
+    if (id === null) return 'it has no animation picked yet'
+    const animation = doc.animations?.[id]
+    if (!animation) return 'its animation was deleted'
+    if (playableTracks(doc, animation).length === 0) {
+      return `“${animation.name}” has nothing to play yet`
+    }
   }
   if (usesRemote(node.kind) && remoteOf(node) === '') {
     return 'it has no RemoteEvent name yet'

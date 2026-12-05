@@ -110,7 +110,7 @@ describe('searchGraphKinds', () => {
   it('lists everything, events first', () => {
     const kinds = searchGraphKinds('')
     expect(kinds.slice(0, 3)).toEqual(['Activated', 'MouseEnter', 'MouseLeave'])
-    expect(kinds).toHaveLength(21)
+    expect(kinds).toHaveLength(22)
     // Values last.
     expect(kinds.slice(-3)).toEqual(['Compare', 'GetProperty', 'GetVariable'])
   })
@@ -135,6 +135,7 @@ describe('searchGraphKinds', () => {
       'SetProperty',
       'Tween',
       'Wait',
+      'PlayAnimation',
       'FireServer',
       'Branch',
       'SetVariable',

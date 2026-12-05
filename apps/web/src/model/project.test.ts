@@ -7,7 +7,12 @@ import {
   parseProject,
   serializeProject,
 } from './project.ts'
-import { chain, shopDocument, withLogic } from './testGraphs.ts'
+import {
+  chain,
+  shopDocument,
+  slideInDocument,
+  withLogic,
+} from './testGraphs.ts'
 import { PICTURE } from './testPictures.ts'
 import type { UiDocument } from './types.ts'
 
@@ -479,6 +484,28 @@ describe('logic graphs in project files', () => {
     expect(
       parseProject(JSON.stringify(missing)).logic!.nodes.get.settings!.variable,
     ).toBeNull()
+  })
+})
+
+describe('animations in project files', () => {
+  it('are kept, keyframes in time order', () => {
+    const { doc } = slideInDocument()
+    const opened = parseProject(serializeProject(doc))
+    expect(opened.animations!.a1.tracks[0].keyframes.map((k) => k.id)).toEqual([
+      'k1',
+      'k2',
+    ])
+    expect(opened.animations!.a1.name).toBe('SlideIn')
+  })
+
+  it('drop a track for an element that’s gone, and reject broken keyframes', () => {
+    const { doc } = slideInDocument()
+    const data = JSON.parse(serializeProject(doc))
+    data.document.animations.a1.tracks[0].element = 'gone'
+    expect(parseProject(JSON.stringify(data)).animations!.a1.tracks).toEqual([])
+    const bad = JSON.parse(serializeProject(doc))
+    bad.document.animations.a1.tracks[0].keyframes[0].time = -1
+    expect(() => parseProject(JSON.stringify(bad))).toThrow('animation')
   })
 })
 
