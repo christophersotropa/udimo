@@ -3,6 +3,7 @@ import { ContextMenu } from '../editor/menus/ContextMenu.tsx'
 import { ExplorerPanel } from '../editor/panels/ExplorerPanel.tsx'
 import { PropertiesPanel } from '../editor/panels/PropertiesPanel.tsx'
 import { StatusBar } from '../editor/StatusBar.tsx'
+import { Timeline } from '../editor/timeline/Timeline.tsx'
 import { TopBar } from '../editor/topbar/TopBar.tsx'
 import { PanelDropPreview } from '../editor/panels/PanelDropPreview.tsx'
 import { PanelResizer } from '../editor/panels/PanelResizer.tsx'
@@ -65,6 +66,7 @@ function Editor({
   covered: boolean
 }) {
   const mode = useViewStore((state) => state.mode)
+  const timelineOpen = useViewStore((state) => state.timeline.open)
   return (
     <div
       inert={covered}
@@ -93,7 +95,13 @@ function Editor({
           {/* Design: the UI's canvas. Logic: its graph (Explorer and
               Properties stay, for the elements the graph works on). */}
           {mode === 'design' ? (
-            <Canvas />
+            // The canvas, with the animation timeline under it when open.
+            <div className="flex min-h-0 min-w-0 flex-col">
+              <div className="grid min-h-0 flex-1">
+                <Canvas />
+              </div>
+              {timelineOpen && <Timeline />}
+            </div>
           ) : (
             <Suspense fallback={<div className="bg-app" />}>
               <LogicEditor />

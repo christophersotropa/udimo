@@ -156,4 +156,20 @@ describe('editor mode', () => {
     view.getState().setCodePreviewWidth(5000)
     expect(view.getState().codePreviewWidth).toBe(720)
   })
+
+  it('keeps the timeline’s height and time in bounds', () => {
+    const view = createViewStore()
+    view.getState().setTimeline({ height: 10, time: -2 })
+    expect(view.getState().timeline).toMatchObject({ height: 150, time: 0 })
+  })
+
+  it('lets go of the keyframe when another animation is picked', () => {
+    const view = createViewStore()
+    view
+      .getState()
+      .setTimeline({ animation: 'a', keyframe: { track: 't', key: 'k' } })
+    expect(view.getState().timeline.keyframe).toEqual({ track: 't', key: 'k' })
+    view.getState().setTimeline({ animation: 'b' })
+    expect(view.getState().timeline.keyframe).toBeNull()
+  })
 })
