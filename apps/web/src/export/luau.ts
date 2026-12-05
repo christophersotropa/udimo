@@ -1,6 +1,7 @@
 import type { UiDocument } from '../model/types.ts'
 import { luauString } from './luauString.ts'
 import { luauValue } from './luauValue.ts'
+import { compileLogic } from './logic.ts'
 import { type ExportInstance, exportTree, type Property } from './instances.ts'
 
 // Writes a document as a Luau script for Roblox Studio's Command Bar. Pasted
@@ -59,6 +60,30 @@ export function documentToLuau(
     }
     lines.push(...propertyTable(instance.properties), '})')
     for (const child of instance.children) write(child, ref!)
+  }
+
+  // The RemoteEvents the UI's script talks to the server through. They
+  // live in ReplicatedStorage, outside the ScreenGui, so they're made
+  // here: any that are missing. One that's already there is kept (server
+  // scripts may already be listening to it); anything else with the name
+  // is left alone, with a warning in Studio's Output.
+  const remotes = compileLogic(doc)?.remotes ?? []
+  if (remotes.length > 0) {
+    lines.push(
+      "-- The RemoteEvents the UI's script uses, in ReplicatedStorage: any that",
+      "-- aren't there yet are made. Anything else already using a name is left",
+      '-- alone, with a warning.',
+      'local ReplicatedStorage = game:GetService("ReplicatedStorage")',
+      `for _, name in ipairs({ ${remotes.map(luauString).join(', ')} }) do`,
+      '\tlocal existing = ReplicatedStorage:FindFirstChild(name)',
+      '\tif not existing then',
+      '\t\tmake("RemoteEvent", ReplicatedStorage, { Name = name })',
+      '\telseif not existing:IsA("RemoteEvent") then',
+      '\t\twarn(`Udimo: ReplicatedStorage already has a {existing.ClassName} called "{name}", but the UI needs a RemoteEvent with that name. Rename one of them.`)',
+      '\tend',
+      'end',
+      '',
+    )
   }
 
   write(tree, 'game:GetService("StarterGui")')

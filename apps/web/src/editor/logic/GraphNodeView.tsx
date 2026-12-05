@@ -60,6 +60,8 @@ const WIDE: GraphNodeKind[] = [
   'SetVariable',
   'GetProperty',
   'TextSubmitted', // its title is long
+  'OnClientEvent',
+  'FireServer',
 ]
 
 // A card: a header with the node's role (a coloured dot, and "Event",

@@ -9,6 +9,7 @@ import {
   type LogicGraph,
   lostReferences,
   pinsOf,
+  remotesUsed,
   searchGraphKinds,
   setModeOf,
   settingsProblem,
@@ -109,7 +110,7 @@ describe('searchGraphKinds', () => {
   it('lists everything, events first', () => {
     const kinds = searchGraphKinds('')
     expect(kinds.slice(0, 3)).toEqual(['Activated', 'MouseEnter', 'MouseLeave'])
-    expect(kinds).toHaveLength(19)
+    expect(kinds).toHaveLength(21)
     // Values last.
     expect(kinds.slice(-3)).toEqual(['Compare', 'GetProperty', 'GetVariable'])
   })
@@ -134,6 +135,7 @@ describe('searchGraphKinds', () => {
       'SetProperty',
       'Tween',
       'Wait',
+      'FireServer',
       'Branch',
       'SetVariable',
     ])
@@ -382,6 +384,25 @@ describe('the new events and Get property', () => {
     const position = node('p', 'GetProperty', { property: 'Position' }, shop)
     expect(settingsProblem(doc, position)).toBe(
       'Position can’t go down a value wire (only numbers and true/false)',
+    )
+  })
+})
+
+describe('RemoteEvents', () => {
+  it('need a name, and list the ones the graph uses', () => {
+    const { doc } = shopDocument()
+    const graph: LogicGraph = {
+      nodes: {
+        a: node('a', 'FireServer', { remote: ' BuyItem ' }),
+        b: node('b', 'OnClientEvent', { remote: 'ShowReward' }),
+        c: node('c', 'FireServer', { remote: 'BuyItem' }),
+        d: node('d', 'FireServer'),
+      },
+      wires: [],
+    }
+    expect(remotesUsed(graph)).toEqual(['BuyItem', 'ShowReward'])
+    expect(settingsProblem(withLogic(doc, graph), graph.nodes.d)).toBe(
+      'it has no RemoteEvent name yet',
     )
   })
 })

@@ -493,6 +493,10 @@ function readNodeSettings(value: unknown): NodeSettings | undefined {
     if (v.variable !== null && !isString(v.variable)) broken()
     settings.variable = v.variable as string | null
   }
+  if (v.remote !== undefined) {
+    if (!isString(v.remote)) broken()
+    settings.remote = v.remote as string
+  }
   if (v.mode !== undefined) {
     if (!SET_MODES.includes(v.mode as never)) broken()
     settings.mode = v.mode as NodeSettings['mode']

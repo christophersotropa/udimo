@@ -482,6 +482,19 @@ describe('logic graphs in project files', () => {
   })
 })
 
+describe('RemoteEvent names in project files', () => {
+  it('are kept, and must be text', () => {
+    const store = createDocumentStore()
+    const tell = store.getState().addGraphNode('FireServer', { x: 0, y: 0 })
+    store.getState().updateGraphNodeSettings(tell, { remote: 'BuyItem' })
+    const doc = store.getState().document
+    expect(parseProject(serializeProject(doc))).toEqual(doc)
+    const data = JSON.parse(serializeProject(doc))
+    data.document.logic.nodes[tell].settings.remote = 42
+    expect(() => parseProject(JSON.stringify(data))).toThrow('broken node')
+  })
+})
+
 describe('hover and press looks in project files', () => {
   function withLooks() {
     const store = createDocumentStore()

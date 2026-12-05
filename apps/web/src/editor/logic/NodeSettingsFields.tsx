@@ -1,5 +1,5 @@
 import { Handle, Position } from '@xyflow/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import {
   formatUDim2,
   formatVector2,
@@ -16,7 +16,9 @@ import {
   type SetMode,
   setModeOf,
   settingsOf,
+  remotesUsed,
   usesProperty,
+  usesRemote,
   type ValueType,
   valueOfType,
   type VariableId,
@@ -158,6 +160,26 @@ export function NodeSettingsFields({
         Wait until it ends before the next action
       </label>,
     )
+  }
+
+  if (usesRemote(node.kind)) {
+    rows.push(
+      <Field key="remote" label="Remote">
+        <RemoteNameField
+          value={s.remote}
+          suggestions={remotesUsed(graph)}
+          onChange={(remote) => update({ remote })}
+        />
+      </Field>,
+    )
+    if (node.kind === 'FireServer') {
+      rows.push(
+        <p key="trust" className="px-2.5 text-note text-pretty text-muted">
+          Players can fire it themselves: the server script should check every
+          request.
+        </p>,
+      )
+    }
   }
 
   if (node.kind === 'Branch') {
@@ -488,4 +510,41 @@ function LogicValueField({
         <ColorField label={name} value={value as Color3} onChange={onChange} />
       )
   }
+}
+
+// A RemoteEvent's name, typed in, with the names already used in the
+// graph offered as you type (a <datalist>: the browser's own suggestions
+// list for a text box), so the two ends of a conversation match. Saved as
+// you type; one visit to the box is one undo step.
+function RemoteNameField({
+  value,
+  suggestions,
+  onChange,
+}: {
+  value: string
+  suggestions: string[]
+  onChange: (value: string) => void
+}) {
+  const listId = `remotes-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
+  return (
+    <>
+      <input
+        type="text"
+        aria-label="RemoteEvent name"
+        placeholder="RemoteEvent name"
+        list={listId}
+        spellCheck={false}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onFocus={() => useDocumentStore.getState().beginGroup()}
+        onBlur={() => useDocumentStore.getState().endGroup()}
+        className="h-6 w-full min-w-0 rounded-sm bg-app px-1.5 font-mono text-xs text-ink ring-1 ring-line outline-none placeholder:font-sans placeholder:text-muted hover:ring-hover focus:ring-accent"
+      />
+      <datalist id={listId}>
+        {suggestions.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+    </>
+  )
 }

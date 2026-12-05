@@ -576,3 +576,62 @@ describe('hover and press looks', () => {
     )
   })
 })
+
+describe('RemoteEvents', () => {
+  // Pressing Buy tells the server "BuyItem"; when the server says
+  // "ShowReward", the window shows.
+  function talking() {
+    const { doc, buy, window } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        press: node('press', 'Activated', undefined, buy),
+        tell: node('tell', 'FireServer', { remote: 'BuyItem' }),
+        heard: node('heard', 'OnClientEvent', { remote: 'ShowReward' }),
+        show: node('show', 'Show', undefined, window),
+      },
+      wires: [wire('press', 'tell'), wire('heard', 'show')],
+    }
+    return withLogic(doc, logic)
+  }
+
+  it('finds them in ReplicatedStorage, fires one and listens to the other', () => {
+    const source = logicScriptSource(talking())!
+    expect(source).toContain(
+      'local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal gui = script.Parent',
+    )
+    expect(source).toContain(
+      [
+        '-- RemoteEvents in ReplicatedStorage, shared with the server',
+        'local buyItem = ReplicatedStorage:WaitForChild("BuyItem")',
+        'local showReward = ReplicatedStorage:WaitForChild("ShowReward")',
+      ].join('\n'),
+    )
+    expect(source).toContain(
+      'buyButton.Activated:Connect(function()\n\tbuyItem:FireServer()\nend)',
+    )
+    // The server's events come after the elements'.
+    expect(source).toContain(
+      [
+        '-- When the server fires "ShowReward"',
+        'showReward.OnClientEvent:Connect(function()',
+        '\tshopWindow.Visible = true',
+        'end)',
+      ].join('\n'),
+    )
+    expect(source.indexOf('buyButton.Activated')).toBeLessThan(
+      source.indexOf('showReward.OnClientEvent'),
+    )
+  })
+
+  it('lists the RemoteEvents it uses', () => {
+    expect(compileLogic(talking())!.remotes).toEqual(['BuyItem', 'ShowReward'])
+  })
+
+  it('leaves out a node with no RemoteEvent name', () => {
+    const doc = talking()
+    doc.logic!.nodes.tell.settings = { remote: '  ' }
+    const compiled = compileLogic(doc)!
+    expect(compiled.source).not.toContain('FireServer')
+    expect(compiled.remotes).toEqual(['ShowReward'])
+  })
+})

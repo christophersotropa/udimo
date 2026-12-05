@@ -9,6 +9,8 @@ import {
   isUsable,
   isValueNode,
   nextNode,
+  remoteOf,
+  usesRemote,
   setModeOf,
   settingsOf,
   settingsProblem,
@@ -72,6 +74,10 @@ const EVENTS: Partial<
   },
   // FocusLost fires whenever the text box stops being typed in; its first
   // value says whether Enter did it. Only Enter counts as submitting.
+  OnClientEvent: {
+    signal: 'OnClientEvent',
+    when: (name) => `the server fires ${luauString(name)}`,
+  },
   TextSubmitted: {
     signal: 'FocusLost',
     when: (name) => `Enter is pressed in ${name}`,
@@ -139,6 +145,7 @@ const ACTIONS: Partial<
       : [create, goal, '}):Play()']
   },
   Wait: (node) => [`task.wait(${num(settingsOf(node).seconds)})`],
+  FireServer: (_, remote) => [`${remote}:FireServer()`],
 }
 
 // Every element's place in Explorer order (top to bottom), so the script
@@ -164,6 +171,9 @@ function treeOrder(doc: UiDocument): Map<NodeId, number> {
 export type CompiledLogic = {
   source: string
   lines: GraphNodeId[][]
+  // The RemoteEvents the script uses, A to Z (the builder script makes any
+  // that are missing).
+  remotes: string[]
 }
 
 // The LocalScript's source, or null if the graph makes no handler (no
@@ -242,13 +252,17 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
       steps: stepsFrom(doc, event.id, 'next', new Set([event.id])),
     }))
     .filter((handler) => handler.steps.length > 0)
+  // Element events in Explorer order (then the order events are listed
+  // in), then the server's, A to Z by RemoteEvent.
+  const handlerOrder = (event: GraphNode) =>
+    event.element !== null ? order.get(event.element)! : Infinity
   const handlers = withSteps
     .filter(({ event }) => event.kind !== 'Start')
-    // Explorer order, then the order events are listed in.
     .sort(
       (a, b) =>
-        order.get(a.event.element!)! - order.get(b.event.element!)! ||
-        kindOrder.indexOf(a.event.kind) - kindOrder.indexOf(b.event.kind),
+        handlerOrder(a.event) - handlerOrder(b.event) ||
+        kindOrder.indexOf(a.event.kind) - kindOrder.indexOf(b.event.kind) ||
+        remoteOf(a.event).localeCompare(remoteOf(b.event)),
     )
   // Top to bottom as they sit on the graph, then left to right.
   const starts = withSteps
@@ -275,11 +289,14 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   const variableUsers = new Map<VariableId, GraphNodeId[]>()
   const addTo = <K>(map: Map<K, GraphNodeId[]>, key: K, id: GraphNodeId) =>
     map.set(key, [...(map.get(key) ?? []), id])
+  const remoteUsers = new Map<string, GraphNodeId[]>()
   for (const node of everything) {
     if (node.element !== null) addTo(elementUsers, node.element, node.id)
     const variable = variableOf(graph, node)
     if (variable) addTo(variableUsers, variable.id, node.id)
+    if (usesRemote(node.kind)) addTo(remoteUsers, remoteOf(node), node.id)
   }
+  const remotes = [...remoteUsers.keys()].sort()
   // An element with looks needs its local too (no graph node uses it).
   for (const id of styled) {
     if (!elementUsers.has(id)) elementUsers.set(id, [])
@@ -293,6 +310,7 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     'task',
     'tween',
     'TweenService',
+    'ReplicatedStorage',
     'addLooks',
   ])
   const lines: { text: string; from: GraphNodeId[] }[] = []
@@ -309,6 +327,13 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
       'local TweenService = game:GetService("TweenService")',
     )
   }
+  // ReplicatedStorage, where RemoteEvents live (shared with the server).
+  if (remotes.length > 0) {
+    write(
+      [...remoteUsers.values()].flat(),
+      'local ReplicatedStorage = game:GetService("ReplicatedStorage")',
+    )
+  }
   write([], 'local gui = script.Parent', '')
 
   // A local for every element used, in Explorer order.
@@ -322,6 +347,25 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     const from = elementUsers.get(id)!
     if (ambiguous) write(from, ...AMBIGUOUS_NOTE)
     write(from, `local ${name} = ${path}`)
+  }
+
+  // A local for every RemoteEvent used, A to Z. WaitForChild waits for it
+  // to arrive from the server, as the game loads.
+  const remoteNames = new Map<string, string>()
+  if (remotes.length > 0) {
+    write(
+      [],
+      '',
+      '-- RemoteEvents in ReplicatedStorage, shared with the server',
+    )
+  }
+  for (const remote of remotes) {
+    const name = luauIdentifier(remote, used, 'remote')
+    remoteNames.set(remote, name)
+    write(
+      remoteUsers.get(remote)!,
+      `local ${name} = ReplicatedStorage:WaitForChild(${luauString(remote)})`,
+    )
   }
 
   // A local for every variable used, in the order they were made. They
@@ -416,7 +460,12 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
               : `${name} = ${expression(node, 'value')}`
         write(from, tab + line)
       } else {
-        const code = ACTIONS[node.kind]!(node, elementOf(node))
+        // (Tell the server works on its RemoteEvent, not an element.)
+        const subject =
+          node.kind === 'FireServer'
+            ? remoteNames.get(remoteOf(node))!
+            : elementOf(node)
+        const code = ACTIONS[node.kind]!(node, subject)
         write(from, ...code.map((line) => tab + line))
       }
     }
@@ -424,12 +473,19 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
 
   for (const { event, steps } of handlers) {
     const { signal, when, parameters = '', guard } = EVENTS[event.kind]!
-    const name = doc.nodes[event.element!].name.replace(/\n/g, ' ')
+    // What fires it: an element, or (the server's) a RemoteEvent.
+    const fromServer = event.kind === 'OnClientEvent'
+    const name = fromServer
+      ? remoteOf(event)
+      : doc.nodes[event.element!].name.replace(/\n/g, ' ')
+    const subject = fromServer
+      ? remoteNames.get(remoteOf(event))!
+      : elementOf(event)
     write([], '')
     write(
       [event.id],
       `-- When ${when(name)}`,
-      `${elementOf(event)}.${signal}:Connect(function(${parameters})`,
+      `${subject}.${signal}:Connect(function(${parameters})`,
     )
     if (guard) write([event.id], `\t${guard}`)
     writeSteps(steps, 1)
@@ -447,6 +503,7 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   return {
     source: lines.map((line) => line.text).join('\n') + '\n',
     lines: lines.map((line) => line.from),
+    remotes,
   }
 }
 
