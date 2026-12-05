@@ -12,6 +12,7 @@ import {
   elementProblem,
   GRAPH_NODE_KINDS,
   type GraphNodeId,
+  remotesUsed,
   settingsProblem,
 } from './graph.ts'
 import { DEVICES, type DeviceId, type ScreenSize } from './screen.ts'
@@ -334,6 +335,23 @@ function duplicateNameWarnings(doc: UiDocument): Warning[] {
   return warnings
 }
 
+// The RemoteEvents the logic graph uses live in ReplicatedStorage, outside
+// the ScreenGui, so a .rbxmx file can't bring them: worth knowing which to
+// add in Studio. (The Luau builder script makes them.)
+function remoteNote(doc: UiDocument): Warning[] {
+  const names = remotesUsed(doc.logic)
+  if (names.length === 0) return []
+  const list = names.map((name) => `“${name}”`).join(', ')
+  return [
+    {
+      key: 'remotes',
+      nodeId: null,
+      level: 'info',
+      message: `Talks to the server through RemoteEvent${names.length === 1 ? '' : 's'} ${list} in ReplicatedStorage. The Luau script makes any that are missing; with the .rbxmx file, add them in Studio.`,
+    },
+  ]
+}
+
 // Logic graph nodes whose element is missing or unusable, so they're left
 // out of the script (see elementProblem in graph.ts). Listed top to bottom
 // as they sit on the graph. A click shows the graph node itself.
@@ -412,6 +430,7 @@ export function exportWarnings(
     ...offScreenWarnings(doc),
     ...duplicateNameWarnings(doc),
     ...logicWarnings(doc),
+    ...remoteNote(doc),
     ...topBarWarning(doc),
   ])
 }

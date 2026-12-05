@@ -187,3 +187,35 @@ describe('documentToLuau', () => {
     )
   })
 })
+
+describe('RemoteEvents in the builder script', () => {
+  it('makes the missing ones, keeping anything already there', () => {
+    const store = createDocumentStore()
+    const button = store
+      .getState()
+      .addNode(store.getState().document.rootId, 'TextButton')
+    const press = store
+      .getState()
+      .addGraphNode('Activated', { x: 0, y: 0 }, button)
+    const tell = store.getState().addGraphNode('FireServer', { x: 300, y: 0 })
+    store.getState().updateGraphNodeSettings(tell, { remote: 'BuyItem' })
+    store.getState().connectGraphNodes(press, tell)
+    const script = documentToLuau(store.getState().document)
+    expect(script).toContain('for _, name in ipairs({ "BuyItem" }) do')
+    expect(script).toContain(
+      'local existing = ReplicatedStorage:FindFirstChild(name)',
+    )
+    expect(script).toContain(
+      'make("RemoteEvent", ReplicatedStorage, { Name = name })',
+    )
+    expect(script).toContain('elseif not existing:IsA("RemoteEvent") then')
+    // Made before the UI, whose script waits for it.
+    expect(script.indexOf('make("RemoteEvent"')).toBeLessThan(
+      script.indexOf('game:GetService("StarterGui")'),
+    )
+  })
+
+  it('makes none when the graph uses none', () => {
+    expect(documentToLuau(createSampleDocument())).not.toContain('RemoteEvent')
+  })
+})

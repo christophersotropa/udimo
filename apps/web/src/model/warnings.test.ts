@@ -357,6 +357,17 @@ describe('exportWarnings', () => {
       ])
     })
 
+    it('notes which RemoteEvents to add in Studio', () => {
+      const { store } = setup('Frame')
+      const tell = store.getState().addGraphNode('FireServer', { x: 0, y: 0 })
+      store.getState().updateGraphNodeSettings(tell, { remote: 'BuyItem' })
+      const note = exportWarnings(store.getState().document).find(
+        (w) => w.key === 'remotes',
+      )
+      expect(note).toMatchObject({ level: 'info' })
+      expect(note!.message).toContain('“BuyItem” in ReplicatedStorage')
+    })
+
     it('says when an event needs a button', () => {
       const { store, id } = setup('Frame')
       const doc = store.getState().document

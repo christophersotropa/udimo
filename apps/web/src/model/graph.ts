@@ -77,6 +77,12 @@ export const GRAPH_NODE_KINDS = {
     hint: 'Enter is pressed in a text box',
     elements: 'textbox',
   },
+  OnClientEvent: {
+    role: 'event',
+    title: 'When the server says',
+    hint: 'A server script fires a RemoteEvent to this player',
+    elements: 'none',
+  },
   Start: {
     role: 'event',
     title: 'When the UI starts',
@@ -123,6 +129,12 @@ export const GRAPH_NODE_KINDS = {
     role: 'action',
     title: 'Wait',
     hint: 'Pause before the next action',
+    elements: 'none',
+  },
+  FireServer: {
+    role: 'action',
+    title: 'Tell the server',
+    hint: 'Fire a RemoteEvent for a server script, like a purchase',
     elements: 'none',
   },
   Branch: {
@@ -207,6 +219,9 @@ export type NodeSettings = {
   b?: number
   variable?: VariableId | null
   mode?: SetMode
+  // Tell the server, When the server says: the RemoteEvent's name, in
+  // ReplicatedStorage.
+  remote?: string
 }
 
 // Compare's operators, as Luau writes them (~= is "not equal").
@@ -233,6 +248,7 @@ export function settingsOf(node: GraphNode) {
     b: 0,
     variable: null,
     mode: 'set',
+    remote: '',
     ...node.settings,
   } satisfies NodeSettings
 }
@@ -279,6 +295,22 @@ export function setModeOf(graph: LogicGraph, node: GraphNode): SetMode {
   if (mode === 'change' && type !== 'number') return 'set'
   if (mode === 'toggle' && type !== 'boolean') return 'set'
   return mode
+}
+
+// True if a kind talks to the server through a RemoteEvent.
+export const usesRemote = (kind: GraphNodeKind) =>
+  kind === 'FireServer' || kind === 'OnClientEvent'
+
+// A node's RemoteEvent name, without spaces round it ('' for none).
+export const remoteOf = (node: GraphNode) => settingsOf(node).remote.trim()
+
+// Every RemoteEvent name the graph's nodes use, A to Z.
+export function remotesUsed(graph: LogicGraph | undefined): string[] {
+  const names = Object.values(graph?.nodes ?? {})
+    .filter((node) => usesRemote(node.kind))
+    .map(remoteOf)
+    .filter((name) => name !== '')
+  return [...new Set(names)].sort()
 }
 
 // True if a kind has a property to pick (SetProperty, Tween, GetProperty).
@@ -601,6 +633,9 @@ export function settingsProblem(
     const { variable } = settingsOf(node)
     if (variable === null) return 'it has no variable picked yet'
     if (!variableOf(graph, node)) return 'its variable was deleted'
+  }
+  if (usesRemote(node.kind) && remoteOf(node) === '') {
+    return 'it has no RemoteEvent name yet'
   }
   if (node.kind === 'Branch' && !valueSource(graph, node.id, 'condition')) {
     return 'nothing is wired into its condition yet'
