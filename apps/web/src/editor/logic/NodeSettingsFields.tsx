@@ -1,11 +1,5 @@
 import { Handle, Position } from '@xyflow/react'
 import { type ReactNode, useId } from 'react'
-import {
-  formatUDim2,
-  formatVector2,
-  parseUDim2,
-  parseVector2,
-} from '../../lib/robloxText.ts'
 import { EASING_DIRECTION, EASING_STYLE, enumNames } from '../../model/enums.ts'
 import {
   COMPARE_OPERATORS,
@@ -24,21 +18,18 @@ import {
   type VariableId,
 } from '../../model/graph.ts'
 import {
-  LOGIC_PROPERTIES,
   type LogicPropertyName,
-  type LogicValue,
   propertiesFor,
   startingValue,
 } from '../../model/logicProperties.ts'
-import type { ClassName, Color3, UDim2, Vector2 } from '../../model/types.ts'
+import type { ClassName } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { CheckBoxInput } from '../ui/Checkbox.tsx'
+import { LogicValueField } from '../panels/LogicValueField.tsx'
 import {
-  ColorField,
   NumberField,
   SelectField,
   TextField,
-  TextValueField,
   ToggleField,
 } from '../panels/fields.tsx'
 
@@ -461,66 +452,6 @@ function PropertySelect({
       ))}
     </select>
   )
-}
-
-// A property's value, in the box for its type.
-function LogicValueField({
-  name,
-  value,
-  onChange,
-}: {
-  name: LogicPropertyName
-  value: LogicValue
-  onChange: (value: LogicValue) => void
-}) {
-  const info: { type: string; min?: number; max?: number } =
-    LOGIC_PROPERTIES[name]
-  switch (info.type) {
-    case 'number':
-    case 'int':
-      return (
-        <NumberField
-          label={name}
-          value={value as number}
-          min={info.min}
-          max={info.max}
-          integer={info.type === 'int'}
-          onChange={onChange}
-        />
-      )
-    case 'bool':
-      return (
-        <ToggleField
-          label={name}
-          value={value as boolean}
-          onChange={onChange}
-        />
-      )
-    case 'UDim2':
-      return (
-        <TextValueField<UDim2>
-          label={name}
-          value={value as UDim2}
-          format={formatUDim2}
-          parse={parseUDim2}
-          onChange={onChange}
-        />
-      )
-    case 'Vector2':
-      return (
-        <TextValueField<Vector2>
-          label={name}
-          value={value as Vector2}
-          format={formatVector2}
-          parse={parseVector2}
-          onChange={onChange}
-        />
-      )
-    default:
-      return (
-        <ColorField label={name} value={value as Color3} onChange={onChange} />
-      )
-  }
 }
 
 // A RemoteEvent's name, typed in, with the names already used in the

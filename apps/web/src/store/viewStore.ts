@@ -110,6 +110,17 @@ export type ViewState = {
   // Properties' Hover and press section), or null for none. Only while
   // that element is the one selected (see useShownNode).
   statePreview: { id: NodeId; look: LookName } | null
+  // The animation timeline under the Design canvas (editor/timeline):
+  // whether it's open, its height in pixels, the animation it shows (null:
+  // the first), where its playhead is (seconds), and the keyframe
+  // selected on it (by track and keyframe id), if any.
+  timeline: {
+    open: boolean
+    height: number
+    animation: string | null
+    time: number
+    keyframe: { track: string; key: string } | null
+  }
   // What the last .rbxmx import did, shown in the Import dialog, or why it
   // failed (error); null when the dialog is closed.
   importReport: (ImportSummary & { error?: string }) | null
@@ -150,6 +161,10 @@ export type ViewState = {
   revealGraphNode: (id: GraphNodeId) => void
   setCodePreview: (open: boolean) => void
   setStatePreview: (preview: ViewState['statePreview']) => void
+  // Changes some of the timeline's state. Its height is kept between
+  // TIMELINE_HEIGHT's min and max, its time at 0 or more, and picking
+  // another animation lets go of the selected keyframe.
+  setTimeline: (changes: Partial<ViewState['timeline']>) => void
   // Kept between CODE_PREVIEW_WIDTH's min and max.
   setCodePreviewWidth: (width: number) => void
   setImportReport: (report: ViewState['importReport']) => void
@@ -170,6 +185,10 @@ export function currentView(
 // The code preview's width: where it starts, and how narrow or wide a
 // drag can make it.
 export const CODE_PREVIEW_WIDTH = { default: 360, min: 260, max: 720 }
+
+// The timeline's height: where it starts, and how short or tall a drag can
+// make it.
+export const TIMELINE_HEIGHT = { default: 240, min: 150, max: 600 }
 
 // How long a status bar notice stays, in ms.
 const NOTICE_MS = 5000
@@ -202,6 +221,13 @@ export function createViewStore() {
       modifierReveal: null,
       graphReveal: null,
       statePreview: null,
+      timeline: {
+        open: false,
+        height: TIMELINE_HEIGHT.default,
+        animation: null,
+        time: 0,
+        keyframe: null,
+      },
       importReport: null,
 
       // Switching closes the right-click menu, which belongs to the other side.
@@ -237,6 +263,23 @@ export function createViewStore() {
       setSnapping: (snapping) => set({ snapping }),
       setCodePreview: (codePreview) => set({ codePreview }),
       setStatePreview: (statePreview) => set({ statePreview }),
+      setTimeline: (changes) => {
+        const timeline = { ...get().timeline, ...changes }
+        timeline.height = Math.round(
+          Math.min(
+            TIMELINE_HEIGHT.max,
+            Math.max(TIMELINE_HEIGHT.min, timeline.height),
+          ),
+        )
+        timeline.time = Math.max(0, timeline.time)
+        if (
+          changes.animation !== undefined &&
+          changes.animation !== get().timeline.animation
+        ) {
+          timeline.keyframe = changes.keyframe ?? null
+        }
+        set({ timeline })
+      },
       setCodePreviewWidth: (width) =>
         set({
           codePreviewWidth: Math.round(

@@ -126,6 +126,12 @@ export const MENUS: Menu[] = [
         checked: () => view().mode === 'logic',
       },
       {
+        label: 'Timeline',
+        run: () => view().setTimeline({ open: !view().timeline.open }),
+        checked: () => view().timeline.open,
+        enabled: () => view().mode === 'design',
+      },
+      {
         label: 'Code Preview',
         run: () => view().setCodePreview(!view().codePreview),
         checked: () => view().codePreview,

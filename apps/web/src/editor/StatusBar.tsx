@@ -22,6 +22,7 @@ export function StatusBar() {
   const status = useViewStore((state) => state.saveStatus)
   const notice = useViewStore((state) => state.notice)
   const design = useViewStore((state) => state.mode === 'design')
+  const timelineOpen = useViewStore((state) => state.timeline.open)
   const { setSnapping, fit } = useViewStore.getState()
   const note = SAVE_NOTES[status]
 
@@ -79,6 +80,18 @@ export function StatusBar() {
             has its own zoom buttons). */}
         {design && (
           <>
+            <button
+              type="button"
+              aria-pressed={timelineOpen}
+              onClick={() =>
+                useViewStore.getState().setTimeline({ open: !timelineOpen })
+              }
+              title="Show or hide the animation timeline"
+              className={timelineOpen ? 'text-ink' : 'hover:text-ink'}
+            >
+              Timeline
+            </button>
+            <Divider />
             <button
               type="button"
               onClick={() => setSnapping(!snapping)}

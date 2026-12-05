@@ -74,6 +74,9 @@ export function useKeyboardShortcuts(enabled = true) {
       const store = useDocumentStore
       // metaKey is Cmd on a Mac; ctrlKey is Ctrl everywhere.
       const command = event.metaKey || event.ctrlKey
+      // A panel with keys of its own (the timeline: Delete removes a
+      // keyframe there) keeps them; ⌘ shortcuts (undo, save...) still work.
+      if (!command && target.closest('[data-own-keys]')) return
       const key = event.key.toLowerCase()
 
       // On the Logic side the graph has its own keys (Delete removes graph
