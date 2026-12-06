@@ -1,6 +1,5 @@
 import { type CSSProperties, useLayoutEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { formatNumber } from '../../lib/numbers.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { currentView, screenOf, useViewStore } from '../../store/viewStore.ts'
 import { canEditTextOnCanvas, isImageClass } from '../../model/classes.ts'
@@ -18,8 +17,6 @@ import { importRbxmxFile } from '../topbar/projectFiles.ts'
 // zoomed with a CSS transform and placed where the view says.
 export function Canvas() {
   const areaRef = useRef<HTMLElement>(null)
-  const preview = useViewStore((state) => state.animationPreview)
-  const capturing = useDocumentStore((state) => state.keyframeCapture !== null)
   const rootId = useDocumentStore((state) => state.document.rootId)
   const screen = useViewStore(screenOf)
   const rootName = useDocumentStore(
@@ -204,15 +201,6 @@ export function Canvas() {
             size on the right (the zoom is in the zoom bar). */}
         <p className="absolute -top-6 right-0 left-0 flex justify-between gap-3 font-mono text-note whitespace-nowrap text-muted">
           <span className="truncate">{rootName}</span>
-          {/* While the timeline previews an animation, say so: the
-              canvas shows it at the playhead, not the design itself. */}
-          {preview && (
-            <span className="truncate text-select">
-              Previewing {preview.name} at{' '}
-              {formatNumber(Math.round(preview.time * 100) / 100)} s
-              {capturing && ' · changes to animated properties set keyframes'}
-            </span>
-          )}
           <span>
             {screen.width} × {screen.height}
           </span>

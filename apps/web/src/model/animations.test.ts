@@ -12,6 +12,9 @@ import {
   snapTime,
   trackValueAt,
   withKeyframe,
+  withKeyframesChanged,
+  withKeyframesMoved,
+  withoutKeyframes,
   withoutKeyframe,
   withoutTrack,
   withTrack,
@@ -218,5 +221,38 @@ describe('editing at the playhead', () => {
     expect(added.tracks[0].keyframes[1].easingStyle).toBe('Quad')
     // No track for that property: nothing to change.
     expect(withValueAt(animation, window, 'Rotation', 0.4, 5, 'new')).toBeNull()
+  })
+})
+
+describe('several keyframes at once', () => {
+  // SlideIn has k1 at 0.3 s and k2 at 0.5 s on track t1.
+  const both = [
+    { track: 't1', key: 'k1' },
+    { track: 't1', key: 'k2' },
+  ]
+
+  it('moves them together, keeping their spacing', () => {
+    const { animation } = slideInDocument()
+    const moved = withKeyframesMoved(animation, both, 0.2)!
+    expect(moved.tracks[0].keyframes.map((k) => k.time)).toEqual([0.5, 0.7])
+  })
+
+  it('won’t move one before 0, or onto a keyframe that stays', () => {
+    const { animation } = slideInDocument()
+    expect(withKeyframesMoved(animation, both, -0.4)).toBeNull()
+    // k1 alone onto k2's 0.5 s.
+    expect(withKeyframesMoved(animation, [both[0]], 0.2)).toBeNull()
+    // Both moving: k1 may go where k2 was, since k2 moves on too.
+    expect(withKeyframesMoved(animation, both, 0.2)).not.toBeNull()
+  })
+
+  it('deletes them, and changes their easing together', () => {
+    const { animation } = slideInDocument()
+    expect(withoutKeyframes(animation, both).tracks[0].keyframes).toEqual([])
+    const eased = withKeyframesChanged(animation, both, { easingStyle: 'Sine' })
+    expect(eased.tracks[0].keyframes.map((k) => k.easingStyle)).toEqual([
+      'Sine',
+      'Sine',
+    ])
   })
 })

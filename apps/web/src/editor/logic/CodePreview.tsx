@@ -118,7 +118,7 @@ export const CodePreview = memo(function CodePreview({
       {compiled ? (
         <div
           ref={bodyRef}
-          className="min-h-0 flex-1 overflow-auto border-t border-line py-2 font-mono text-xs leading-5"
+          className="min-h-0 flex-1 overflow-auto border-t border-line py-2 font-mono text-xs leading-5 select-text"
         >
           {/* w-max: long lines scroll sideways instead of wrapping, like
               a code editor; min-w-full keeps each line's band full width. */}

@@ -60,10 +60,12 @@ export function Panel({
         <h2 className="text-body font-semibold text-ink">{title}</h2>
         {actions}
       </div>
-      {/* overflow-x-hidden: only up and down scrolling in a panel. */}
+      {/* overflow-x-hidden: only up and down scrolling in a panel.
+          scrollbar-gutter: stable keeps room for the scrollbar, so when it
+          shows it sits beside the rows instead of over them. */}
       <div
         data-scroll-area // a drag near its edge scrolls it (useExplorerDrag)
-        className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${padded ? 'px-2.5 pb-3' : ''}`}
+        className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] ${padded ? 'px-2.5 pb-3' : ''}`}
       >
         {children}
       </div>

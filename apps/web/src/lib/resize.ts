@@ -65,3 +65,27 @@ export function resizeBox(
     },
   }
 }
+
+// ---------- Rounding corners ----------
+
+// A corner, by which way it points: (-1, -1) is the top-left.
+export type Corner = { x: -1 | 1; y: -1 | 1 }
+
+// The corner radius (whole pixels) after dragging a corner's rounding
+// handle by (dx, dy) game pixels from where it was at `start`. Moving it
+// in towards the middle rounds more, out towards the corner less: the
+// average of how far it moved in across and in down, so a drag along the
+// diagonal follows the pointer. Kept between 0 and half the shorter side
+// (where the ends become fully round, as Roblox draws it).
+export function dragRadius(
+  start: number,
+  corner: Corner,
+  dx: number,
+  dy: number,
+  width: number,
+  height: number,
+): number {
+  const inward = (-corner.x * dx - corner.y * dy) / 2
+  const most = Math.max(0, Math.min(width, height) / 2)
+  return Math.round(Math.min(most, Math.max(0, start + inward)))
+}

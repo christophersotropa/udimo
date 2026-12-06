@@ -70,7 +70,11 @@ function Editor({
   return (
     <div
       inert={covered}
-      className="grid h-svh grid-rows-[auto_1fr_auto] overflow-clip bg-app text-ink"
+      // select-none: the editor's own labels and panels never get
+      // highlighted by a stray drag (a right-click drag, say), like other
+      // design tools. Text boxes still select as normal, and the code
+      // preview opts back in so code can be copied.
+      className="grid h-svh grid-rows-[auto_1fr_auto] overflow-clip bg-app text-ink select-none"
     >
       <TopBar />
       {/* The workspace: a grid of [left side] canvas [right side], with two

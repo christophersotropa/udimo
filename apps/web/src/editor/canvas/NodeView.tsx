@@ -35,7 +35,7 @@ import { useDocumentStore } from '../../store/documentStore.ts'
 import { useShownNode } from './useShownNode.ts'
 import { screenOf, useViewStore } from '../../store/viewStore.ts'
 import { nodeStyle } from './nodeStyle.ts'
-import { ResizeHandles } from './ResizeHandles.tsx'
+import { RadiusHandles, ResizeHandles } from './ResizeHandles.tsx'
 import { RichTextView } from './RichTextView.tsx'
 import { imageLayerStyle } from './imageStyle.ts'
 
@@ -139,6 +139,7 @@ export function NodeView({ id }: { id: NodeId }) {
           )}
         </GroupLayer>
         {showHandles && <ResizeHandles />}
+        {showHandles && <RadiusHandles radius={cornerRadius} />}
       </div>
     )
   }
@@ -162,6 +163,7 @@ export function NodeView({ id }: { id: NodeId }) {
         content
       )}
       {showHandles && <ResizeHandles />}
+      {showHandles && <RadiusHandles radius={cornerRadius} />}
     </div>
   )
 }
