@@ -295,3 +295,77 @@ export function withValueAt(
       }
   return withKeyframe(animation, track.id, keyframe)
 }
+
+// ---------- Several keyframes at once (the timeline's selection) ----------
+
+// A keyframe, picked by its track and its id.
+export type KeyframePick = { track: string; key: string }
+
+const picked = (picks: KeyframePick[], track: string, key: string) =>
+  picks.some((p) => p.track === track && p.key === key)
+
+// The animation with the picked keyframes all moved `by` seconds, keeping
+// their spacing; null if that's not allowed: one would go before 0, or
+// land on a keyframe that isn't moving (a track has one keyframe per
+// moment).
+export function withKeyframesMoved(
+  animation: UiAnimation,
+  picks: KeyframePick[],
+  by: number,
+): UiAnimation | null {
+  const round = (t: number) => Math.round(t * 1000) / 1000
+  let blocked = false
+  const tracks = animation.tracks.map((track) => {
+    const moving = track.keyframes.filter((k) => picked(picks, track.id, k.id))
+    if (moving.length === 0) return track
+    const staying = track.keyframes.filter(
+      (k) => !picked(picks, track.id, k.id),
+    )
+    const moved = moving.map((k) => ({ ...k, time: round(k.time + by) }))
+    if (
+      moved.some(
+        (k) =>
+          k.time < 0 || staying.some((s) => Math.abs(s.time - k.time) < 1e-6),
+      )
+    ) {
+      blocked = true
+    }
+    return {
+      ...track,
+      keyframes: [...staying, ...moved].sort((a, b) => a.time - b.time),
+    }
+  })
+  return blocked ? null : { ...animation, tracks }
+}
+
+// The animation without the picked keyframes.
+export function withoutKeyframes(
+  animation: UiAnimation,
+  picks: KeyframePick[],
+): UiAnimation {
+  return {
+    ...animation,
+    tracks: animation.tracks.map((track) => ({
+      ...track,
+      keyframes: track.keyframes.filter((k) => !picked(picks, track.id, k.id)),
+    })),
+  }
+}
+
+// The animation with the same change (an easing, say) made to every
+// picked keyframe.
+export function withKeyframesChanged(
+  animation: UiAnimation,
+  picks: KeyframePick[],
+  changes: Partial<Pick<Keyframe, 'easingStyle' | 'easingDirection'>>,
+): UiAnimation {
+  return {
+    ...animation,
+    tracks: animation.tracks.map((track) => ({
+      ...track,
+      keyframes: track.keyframes.map((k) =>
+        picked(picks, track.id, k.id) ? { ...k, ...changes } : k,
+      ),
+    })),
+  }
+}

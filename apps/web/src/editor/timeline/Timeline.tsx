@@ -14,7 +14,10 @@ import {
   findKeyframe,
   snapTime,
   withKeyframe,
+  withKeyframesChanged,
+  withKeyframesMoved,
   withoutKeyframe,
+  withoutKeyframes,
   withoutTrack,
   withTrack,
 } from '../../model/animations.ts'
@@ -125,25 +128,33 @@ export function Timeline() {
   useEffect(() => () => store().setKeyframeCapture(null), [])
 
   // Its own keys while you work in it: Space plays and pauses, Delete
-  // removes the selected keyframe (not the selected element), Escape lets
-  // go of it. (The editor's other shortcuts skip anything marked
+  // removes the selected keyframes (not the selected element), Escape
+  // lets go of them. (The editor's other shortcuts skip anything marked
   // data-own-keys.)
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
     if (target.closest('input, select, textarea')) return
+    // A key handled here stops here (stopPropagation), so the editor's
+    // own shortcuts never see it too. They'd ask whether the key came from
+    // inside the timeline, but a keyframe deleted by this very key is
+    // already off the page, so they couldn't tell, and Delete would remove
+    // the selected element as well.
     if (event.key === ' ' && animation && length > 0) {
       event.preventDefault()
+      event.stopPropagation()
       togglePlay()
       return
     }
-    const selected = timeline.keyframe
-    if (!animation || !selected) return
+    const selected = timeline.keyframes
+    if (!animation || selected.length === 0) return
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      save(withoutKeyframe(animation, selected.track, selected.key))
-      view().setTimeline({ keyframe: null })
+      event.stopPropagation()
+      save(withoutKeyframes(animation, selected))
+      view().setTimeline({ keyframes: [] })
     } else if (event.key === 'Escape') {
-      view().setTimeline({ keyframe: null })
+      event.stopPropagation()
+      view().setTimeline({ keyframes: [] })
     }
   }
 
@@ -332,17 +343,115 @@ function Header({
 // in view while the times scroll sideways.
 function Tracks({ animation }: { animation: UiAnimation }) {
   const time = useViewStore((state) => state.timeline.time)
+  const contentRef = useRef<HTMLDivElement>(null)
+  // A selection box being drawn, in the track list's own pixels.
+  const [box, setBox] = useState<{
+    left: number
+    top: number
+    width: number
+    height: number
+  } | null>(null)
   // Room for the animation and a couple of seconds more to add to it.
   const span = Math.max(3, Math.ceil(animationLength(animation)) + 2)
   const width = span * PIXELS_PER_SECOND
+
+  // A press anywhere in the time area that isn't a keyframe: an empty part
+  // of a track row, the "Add a track" row, or the space below the rows.
+  // Drag: a selection box, selecting every keyframe it touches, across
+  // rows (Shift adds to what's selected). Let go without moving: on a
+  // track row, a new keyframe there (see addKeyframeAt); below the rows,
+  // nothing selected. (The track names, the ruler and the buttons have
+  // their own clicks.)
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement
+    if (event.button !== 0) return
+    if (
+      target.closest('button, select, input, [data-track-label], [data-ruler]')
+    ) {
+      return
+    }
+    const lane = target.closest<HTMLElement>('[data-lane]')
+    const content = contentRef.current!
+    const start = { x: event.clientX, y: event.clientY }
+    const base = event.shiftKey ? view().timeline.keyframes : []
+    let dragging = false
+    const onMove = (e: PointerEvent) => {
+      if (
+        !dragging &&
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4
+      ) {
+        return
+      }
+      dragging = true
+      const area = content.getBoundingClientRect()
+      const left = Math.min(start.x, e.clientX)
+      const top = Math.min(start.y, e.clientY)
+      const right = Math.max(start.x, e.clientX)
+      const bottom = Math.max(start.y, e.clientY)
+      setBox({
+        left: left - area.left,
+        top: top - area.top,
+        width: right - left,
+        height: bottom - top,
+      })
+      // Every keyframe whose diamond the box touches.
+      const hits = [
+        ...content.querySelectorAll<HTMLElement>('[data-keyframe]'),
+      ].filter((el) => {
+        const r = el.getBoundingClientRect()
+        return (
+          r.right >= left &&
+          r.left <= right &&
+          r.bottom >= top &&
+          r.top <= bottom
+        )
+      })
+      const picks = hits.map((el) => ({
+        track: el.dataset.track!,
+        key: el.dataset.keyframe!,
+      }))
+      view().setTimeline({
+        keyframes: [
+          ...base.filter(
+            (b) => !picks.some((p) => p.track === b.track && p.key === b.key),
+          ),
+          ...picks,
+        ],
+      })
+    }
+    const onUp = (e: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      setBox(null)
+      if (dragging) return
+      const track = lane
+        ? animation.tracks.find((t) => t.id === lane.dataset.lane)
+        : undefined
+      if (lane && track) {
+        addKeyframeAt(
+          animation,
+          track,
+          timeAtX(e.clientX - lane.getBoundingClientRect().left),
+        )
+      } else if (!e.shiftKey) {
+        view().setTimeline({ keyframes: [] })
+      }
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
   return (
     <div className="relative min-w-0 flex-1 overflow-auto">
       <div
+        ref={contentRef}
+        onPointerDown={onPointerDown}
         className="relative min-h-full"
         style={{ width: LABEL_WIDTH + width + 24 }}
       >
         <div className="sticky top-0 z-20 flex h-6 border-b border-line bg-panel">
           <div
+            data-track-label
             className="sticky left-0 z-10 shrink-0 border-r border-line bg-panel"
             style={{ width: LABEL_WIDTH }}
           />
@@ -352,6 +461,13 @@ function Tracks({ animation }: { animation: UiAnimation }) {
           <TrackRow key={track.id} animation={animation} track={track} />
         ))}
         <AddTrackRow animation={animation} />
+        {box && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute z-[6] rounded-sm bg-select-soft ring-1 ring-select"
+            style={box}
+          />
+        )}
         {/* The playhead, under the sticky names column if scrolled past. */}
         <div
           aria-hidden
@@ -383,6 +499,7 @@ function Ruler({ span }: { span: number }) {
   }
   return (
     <div
+      data-ruler
       className="relative flex-1 cursor-ew-resize"
       onPointerDown={onPointerDown}
       style={{
@@ -417,67 +534,55 @@ function TrackRow({
   const element = useDocumentStore(
     (state) => state.document.nodes[track.element],
   )
-  const selected = useViewStore((state) => state.timeline.keyframe)
+  const selected = useViewStore((state) => state.timeline.keyframes)
   const laneRef = useRef<HTMLDivElement>(null)
   const fits = element ? propertyFits(element.className, track.property) : false
+  const isSelected = (keyframe: Keyframe) =>
+    selected.some((p) => p.track === track.id && p.key === keyframe.id)
 
-  // The time under the pointer, snapped.
-  const timeAt = (x: number) =>
-    timeAtX(x - laneRef.current!.getBoundingClientRect().left)
-
-  // A click on the row itself (not a keyframe): a new keyframe there,
-  // starting from the value just before it (the keyframe before, or the
-  // element's own value), so you only change what should change.
-  function onLanePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget || !element) return
-    const time = timeAt(event.clientX)
-    const before = [...track.keyframes].reverse().find((k) => k.time <= time)
-    const keyframe: Keyframe = {
-      id: createId(),
-      time,
-      value: structuredClone(
-        before?.value ?? startingValue(track.property, element),
-      ),
-      easingStyle: before?.easingStyle ?? 'Quad',
-      easingDirection: before?.easingDirection ?? 'Out',
-    }
-    save(withKeyframe(animation, track.id, keyframe))
-    view().setTimeline({
-      time,
-      keyframe: { track: track.id, key: keyframe.id },
-    })
-  }
-
-  // Press a keyframe to select it; drag it sideways to move it in time.
-  // The whole drag is one undo step. It won't land on another keyframe.
+  // Press a keyframe: select it (Shift: add or take it out of the
+  // selection). Drag it sideways to move every selected keyframe with it,
+  // keeping their spacing; the whole drag is one undo step, and nothing
+  // lands on a keyframe that isn't moving, or before 0.
   function onKeyPointerDown(
     event: ReactPointerEvent<HTMLButtonElement>,
     keyframe: Keyframe,
   ) {
     event.stopPropagation()
-    view().setTimeline({
-      time: keyframe.time,
-      keyframe: { track: track.id, key: keyframe.id },
-    })
+    const me = { track: track.id, key: keyframe.id }
+    if (event.shiftKey) {
+      view().setTimeline({
+        keyframes: isSelected(keyframe)
+          ? selected.filter((p) => !(p.track === me.track && p.key === me.key))
+          : [...selected, me],
+      })
+      return
+    }
+    const picks = isSelected(keyframe) ? selected : [me]
+    view().setTimeline({ time: keyframe.time, keyframes: picks })
     const button = event.currentTarget
     button.setPointerCapture(event.pointerId)
+    // Moved from where they were when the drag began, so snapping never
+    // drifts.
+    const startAnimation = store().document.animations?.[animation.id]
     let grouped = false
+    let lastBy = 0
     button.onpointermove = (e) => {
-      const time = timeAt(e.clientX)
-      const current = store().document.animations?.[animation.id]
-      const now = current && findKeyframe(current, track.id, keyframe.id)
-      if (!current || !now || now.keyframe.time === time) return
-      if (
-        now.track.keyframes.some((k) => k.id !== keyframe.id && k.time === time)
-      ) {
-        return
-      }
+      if (!startAnimation || !laneRef.current) return
+      const time = timeAtX(
+        e.clientX - laneRef.current.getBoundingClientRect().left,
+      )
+      const by = Math.round((time - keyframe.time) * 1000) / 1000
+      if (by === lastBy) return
+      const moved = withKeyframesMoved(startAnimation, picks, by)
+      if (!moved) return
       if (!grouped) {
         store().beginGroup()
         grouped = true
       }
-      save(withKeyframe(current, track.id, { ...now.keyframe, time }))
-      view().setTimeline({ time })
+      lastBy = by
+      save(moved)
+      view().setTimeline({ time: keyframe.time + by })
     }
     button.onpointerup = () => {
       button.onpointermove = null
@@ -489,6 +594,7 @@ function TrackRow({
   return (
     <div className="flex h-8 border-b border-line/60">
       <div
+        data-track-label
         className="sticky left-0 z-10 flex shrink-0 items-center gap-1.5 border-r border-line bg-panel pr-1 pl-2.5"
         style={{ width: LABEL_WIDTH }}
       >
@@ -509,24 +615,27 @@ function TrackRow({
           <CloseIcon size={12} />
         </IconButton>
       </div>
+      {/* The row's empty part: Tracks handles presses on it (click to add
+          a keyframe, drag to select), found by data-lane. */}
       <div
         ref={laneRef}
+        data-lane={track.id}
         className="relative flex-1 cursor-copy"
-        onPointerDown={onLanePointerDown}
-        title="Click to add a keyframe"
+        title="Click to add a keyframe, drag to select keyframes"
       >
         {track.keyframes.map((keyframe) => {
-          const isSelected =
-            selected?.track === track.id && selected.key === keyframe.id
+          const on = isSelected(keyframe)
           return (
             <button
               key={keyframe.id}
               type="button"
+              data-keyframe={keyframe.id}
+              data-track={track.id}
               aria-label={`Keyframe at ${seconds(keyframe.time)}`}
-              aria-pressed={isSelected}
+              aria-pressed={on}
               onPointerDown={(event) => onKeyPointerDown(event, keyframe)}
               className={`absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 cursor-ew-resize rounded-[1px] ring-1 ${
-                isSelected
+                on
                   ? 'bg-select ring-select'
                   : 'bg-action ring-raised hover:bg-ink'
               }`}
@@ -558,6 +667,7 @@ function AddTrackRow({ animation }: { animation: UiAnimation }) {
   return (
     <div className="flex h-8">
       <div
+        data-track-label
         className="sticky left-0 z-10 flex shrink-0 items-center border-r border-line bg-panel px-2.5"
         style={{ width: LABEL_WIDTH }}
       >
@@ -595,6 +705,33 @@ function AddTrackRow({ animation }: { animation: UiAnimation }) {
   )
 }
 
+// A new keyframe on a track at `time`, starting from the value just
+// before it (the keyframe before, or the element's own value), so you only
+// change what should change. It's selected, and the playhead goes there.
+function addKeyframeAt(
+  animation: UiAnimation,
+  track: AnimationTrack,
+  time: number,
+) {
+  const element = store().document.nodes[track.element]
+  if (!element) return
+  const before = [...track.keyframes].reverse().find((k) => k.time <= time)
+  const keyframe: Keyframe = {
+    id: createId(),
+    time,
+    value: structuredClone(
+      before?.value ?? startingValue(track.property, element),
+    ),
+    easingStyle: before?.easingStyle ?? 'Quad',
+    easingDirection: before?.easingDirection ?? 'Out',
+  }
+  save(withKeyframe(animation, track.id, keyframe))
+  view().setTimeline({
+    time,
+    keyframes: [{ track: track.id, key: keyframe.id }],
+  })
+}
+
 function addTrack(
   animation: UiAnimation,
   element: NodeId,
@@ -605,15 +742,18 @@ function addTrack(
 
 // The selected keyframe's time, value and easing, beside the tracks.
 function Inspector({ animation }: { animation: UiAnimation }) {
-  const selected = useViewStore((state) => state.timeline.keyframe)
+  const selected = useViewStore((state) => state.timeline.keyframes)
+  const one = selected.length === 1 ? selected[0] : null
   const element = useDocumentStore((state) => {
-    const track = selected
-      ? animation.tracks.find((t) => t.id === selected.track)
+    const track = one
+      ? animation.tracks.find((t) => t.id === one.track)
       : undefined
     return track ? state.document.nodes[track.element] : undefined
   })
-  const found =
-    selected && findKeyframe(animation, selected.track, selected.key)
+  if (selected.length > 1) {
+    return <ManyKeyframes animation={animation} picks={selected} />
+  }
+  const found = one && findKeyframe(animation, one.track, one.key)
   if (!found) return null
   const { track, keyframe } = found
   const change = (changes: Partial<Keyframe>) =>
@@ -636,7 +776,7 @@ function Inspector({ animation }: { animation: UiAnimation }) {
           label="Delete this keyframe (Delete)"
           onClick={() => {
             save(withoutKeyframe(animation, track.id, keyframe.id))
-            view().setTimeline({ keyframe: null })
+            view().setTimeline({ keyframes: [] })
           }}
         >
           <CloseIcon size={12} />
@@ -678,6 +818,63 @@ function Inspector({ animation }: { animation: UiAnimation }) {
       <p className="text-note text-pretty text-muted">
         Easing is how the track gets here from the keyframe before (or, for the
         first, from the {track.property} it has when the animation starts).
+      </p>
+    </aside>
+  )
+}
+
+// With several keyframes selected: how many, one easing for all of them,
+// and Delete.
+function ManyKeyframes({
+  animation,
+  picks,
+}: {
+  animation: UiAnimation
+  picks: { track: string; key: string }[]
+}) {
+  const first = findKeyframe(animation, picks[0].track, picks[0].key)?.keyframe
+  return (
+    <aside
+      aria-label="Keyframes"
+      className="w-64 shrink-0 space-y-2 overflow-y-auto border-l border-line p-3"
+    >
+      <div className="flex items-center gap-1">
+        <p className="min-w-0 flex-1 truncate text-body font-semibold text-ink">
+          {picks.length} keyframes
+        </p>
+        <IconButton
+          label="Delete these keyframes (Delete)"
+          onClick={() => {
+            save(withoutKeyframes(animation, picks))
+            view().setTimeline({ keyframes: [] })
+          }}
+        >
+          <CloseIcon size={12} />
+        </IconButton>
+      </div>
+      {first && (
+        <InspectorRow label="Easing">
+          <SelectField
+            label="Easing style for all"
+            value={first.easingStyle}
+            options={enumNames(EASING_STYLE)}
+            onChange={(easingStyle) =>
+              save(withKeyframesChanged(animation, picks, { easingStyle }))
+            }
+          />
+          <SelectField
+            label="Easing direction for all"
+            value={first.easingDirection}
+            options={enumNames(EASING_DIRECTION)}
+            onChange={(easingDirection) =>
+              save(withKeyframesChanged(animation, picks, { easingDirection }))
+            }
+          />
+        </InspectorRow>
+      )}
+      <p className="text-note text-pretty text-muted">
+        Drag any of them to move them all. Shift-click a keyframe to add it or
+        take it out.
       </p>
     </aside>
   )

@@ -130,6 +130,13 @@ body {
   color-scheme: dark;
   scrollbar-color: var(--color-hover) transparent;
 }
+/* Thin scrollbars everywhere. Unlike scrollbar-color, scrollbar-width
+   isn't inherited, so it's set on every element. Thin, a scrollbar that
+   floats over a panel (as macOS draws them) stays inside the panel's edge
+   padding instead of covering the rows and boxes. */
+* {
+  scrollbar-width: thin;
+}
 ::selection {
   background-color: var(--color-accent-soft);
 }
@@ -284,4 +291,23 @@ dialog::backdrop {
   border: 0;
   border-radius: 2px;
   background-color: var(--color-select);
+}
+/* A rounding handle on the canvas (RadiusHandles): an invisible area by a
+   corner of the selected element whose dot shows while it's hovered, a
+   small ring in the selection colour. */
+.radius-handle::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: calc(9px / var(--canvas-scale));
+  height: calc(9px / var(--canvas-scale));
+  translate: -50% -50%;
+  border-radius: 9999px;
+  border: calc(1.5px / var(--canvas-scale)) solid var(--color-select);
+  background-color: var(--color-panel);
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.radius-handle:hover::after {
+  opacity: 1;
 }

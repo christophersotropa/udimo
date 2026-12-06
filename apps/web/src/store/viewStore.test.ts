@@ -163,13 +163,16 @@ describe('editor mode', () => {
     expect(view.getState().timeline).toMatchObject({ height: 150, time: 0 })
   })
 
-  it('lets go of the keyframe when another animation is picked', () => {
+  it('lets go of the keyframes when another animation is picked', () => {
     const view = createViewStore()
-    view
-      .getState()
-      .setTimeline({ animation: 'a', keyframe: { track: 't', key: 'k' } })
-    expect(view.getState().timeline.keyframe).toEqual({ track: 't', key: 'k' })
+    view.getState().setTimeline({
+      animation: 'a',
+      keyframes: [{ track: 't', key: 'k' }],
+    })
+    expect(view.getState().timeline.keyframes).toEqual([
+      { track: 't', key: 'k' },
+    ])
     view.getState().setTimeline({ animation: 'b' })
-    expect(view.getState().timeline.keyframe).toBeNull()
+    expect(view.getState().timeline.keyframes).toEqual([])
   })
 })

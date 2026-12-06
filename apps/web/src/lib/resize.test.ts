@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ResizeStart, resizeBox } from './resize.ts'
+import { dragRadius, type ResizeStart, resizeBox } from './resize.ts'
 
 // A 200 x 100 pixel box at (50, 50), anchored at its top-left corner.
 const box: ResizeStart = {
@@ -68,5 +68,24 @@ describe('resizeBox', () => {
   it('rounds to whole pixels', () => {
     const r = resizeBox(box, { x: 1, y: 0 }, 10.4, 0)
     expect(r.size.xo).toBe(210)
+  })
+})
+
+describe('dragRadius', () => {
+  const topLeft = { x: -1, y: -1 } as const
+  const bottomRight = { x: 1, y: 1 } as const
+
+  it('rounds more as a handle moves in towards the middle', () => {
+    // Top-left: in is right and down.
+    expect(dragRadius(0, topLeft, 10, 10, 200, 100)).toBe(10)
+    // Bottom-right: in is left and up.
+    expect(dragRadius(0, bottomRight, -10, -10, 200, 100)).toBe(10)
+    // Out towards the corner: less.
+    expect(dragRadius(20, topLeft, -6, -6, 200, 100)).toBe(14)
+  })
+
+  it('stays between 0 and half the shorter side', () => {
+    expect(dragRadius(5, topLeft, -50, -50, 200, 100)).toBe(0)
+    expect(dragRadius(0, topLeft, 500, 500, 200, 100)).toBe(50)
   })
 })

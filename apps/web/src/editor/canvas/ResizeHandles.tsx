@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { Handle } from '../../lib/resize.ts'
+import type { Corner, Handle } from '../../lib/resize.ts'
 
 // The 8 handles: 4 corners and the middle of each edge.
 const HANDLES: Handle[] = [
@@ -51,4 +51,41 @@ export function ResizeHandles() {
       />
     )
   })
+}
+
+const CORNERS: Corner[] = [
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+  { x: 1, y: 1 },
+  { x: -1, y: 1 },
+]
+
+// Rounding handles: one set in from each corner of the selected element,
+// by its corner radius (or a little, if it has none). Each is a 22-screen-
+// pixel area whose dot only shows while the pointer is over it, so it
+// appears as you hover round a corner; drag it in to round the corners
+// (a UICorner, added if there isn't one). useCanvasPointer finds them by
+// their data-radius-x / data-radius-y. `radius` is in game pixels.
+export function RadiusHandles({ radius }: { radius: number }) {
+  // Never closer to the corner than the resize handle there.
+  const inset = `max(${radius}px, calc(16px / var(--canvas-scale)))`
+  return CORNERS.map((corner) => (
+    <div
+      key={`${corner.x},${corner.y}`}
+      data-radius-x={corner.x}
+      data-radius-y={corner.y}
+      title="Drag to round the corners"
+      className="radius-handle"
+      style={{
+        position: 'absolute',
+        left: corner.x === -1 ? inset : `calc(100% - ${inset})`,
+        top: corner.y === -1 ? inset : `calc(100% - ${inset})`,
+        width: 'calc(22px / var(--canvas-scale))',
+        height: 'calc(22px / var(--canvas-scale))',
+        transform: 'translate(-50%, -50%)',
+        cursor: 'pointer',
+        zIndex: 10_000,
+      }}
+    />
+  ))
 }

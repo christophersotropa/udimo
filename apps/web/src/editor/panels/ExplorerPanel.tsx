@@ -270,42 +270,59 @@ export function ExplorerPanel() {
         </div>
       }
     >
-      <div className="mb-1.5">
-        <input
-          id="explorer-filter" // ⌘⇧X focuses it (see useKeyboardShortcuts)
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter (⌘⇧X)"
-          aria-label="Filter the Explorer"
-          className="h-7 w-full rounded bg-app px-2 text-body text-ink ring-1 ring-line outline-none placeholder:text-muted focus:ring-accent"
-        />
-      </div>
-      {filter?.size === 0 && (
-        <p className="px-1 text-sm text-muted">Nothing called “{query}”.</p>
-      )}
-      {/* role="tree": a screen reader announces the lines as a tree, with
-          their level and whether each is selected and unfolded. */}
-      <ul
-        ref={listRef}
-        role="tree"
-        aria-label="Explorer"
-        aria-multiselectable="true"
-        aria-activedescendant={lineDomId(active)}
-        tabIndex={filter?.size === 0 ? -1 : 0}
-        onKeyDown={onTreeKeyDown}
-        // React's onFocus/onBlur also fire for the buttons inside, so these
-        // track focus anywhere in the tree.
-        onFocus={() => setTreeFocused(true)}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            setTreeFocused(false)
-          }
+      {/* Fills the panel, so a right-click on the empty space below the
+          tree opens the ScreenGui's menu (Insert Object and the rest), as
+          right-clicking empty canvas does. Rows open their own menus. */}
+      <div
+        className="flex min-h-full flex-col"
+        onContextMenu={(event) => {
+          const target = event.target as Element
+          if (target.closest('[data-tree-line], input')) return
+          event.preventDefault() // not the browser's own menu
+          openMenuFor(rootId, event.clientX, event.clientY)
         }}
-        className="outline-none"
       >
-        <TreeRow id={rootId} depth={0} parentHidden={false} tree={tree} />
-      </ul>
+        {/* pt-0.5: room above the box for its focus ring, which the panel's
+          scrolling area would otherwise cut off under the header. */}
+        <div className="mb-1.5 pt-0.5">
+          <input
+            id="explorer-filter" // ⌘⇧X focuses it (see useKeyboardShortcuts)
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Filter (⌘⇧X)"
+            aria-label="Filter the Explorer"
+            className="h-7 w-full rounded bg-app px-2 text-body text-ink ring-1 ring-line outline-none placeholder:text-muted focus:ring-accent"
+          />
+        </div>
+        {filter?.size === 0 && (
+          <p className="px-1 text-sm text-muted">Nothing called “{query}”.</p>
+        )}
+        {/* role="tree": a screen reader announces the lines as a tree, with
+          their level and whether each is selected and unfolded. */}
+        <ul
+          ref={listRef}
+          role="tree"
+          aria-label="Explorer"
+          aria-multiselectable="true"
+          aria-activedescendant={lineDomId(active)}
+          tabIndex={filter?.size === 0 ? -1 : 0}
+          onKeyDown={onTreeKeyDown}
+          // React's onFocus/onBlur also fire for the buttons inside, so these
+          // track focus anywhere in the tree.
+          onFocus={() => setTreeFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              setTreeFocused(false)
+            }
+          }}
+          className="outline-none"
+        >
+          <TreeRow id={rootId} depth={0} parentHidden={false} tree={tree} />
+        </ul>
+        {/* The empty space below the tree. */}
+        <div className="flex-1" />
+      </div>
     </Panel>
   )
 }

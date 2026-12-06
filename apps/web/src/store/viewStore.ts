@@ -112,14 +112,14 @@ export type ViewState = {
   statePreview: { id: NodeId; look: LookName } | null
   // The animation timeline under the Design canvas (editor/timeline):
   // whether it's open, its height in pixels, the animation it shows (null:
-  // the first), where its playhead is (seconds), and the keyframe
-  // selected on it (by track and keyframe id), if any.
+  // the first), where its playhead is (seconds), and the keyframes
+  // selected on it (by track and keyframe id).
   timeline: {
     open: boolean
     height: number
     animation: string | null
     time: number
-    keyframe: { track: string; key: string } | null
+    keyframes: { track: string; key: string }[]
   }
   // While the timeline is open: what its animation does to the canvas at
   // the playhead (each animated element's properties, by id, from
@@ -172,7 +172,7 @@ export type ViewState = {
   setStatePreview: (preview: ViewState['statePreview']) => void
   // Changes some of the timeline's state. Its height is kept between
   // TIMELINE_HEIGHT's min and max, its time at 0 or more, and picking
-  // another animation lets go of the selected keyframe.
+  // another animation lets go of the selected keyframes.
   setTimeline: (changes: Partial<ViewState['timeline']>) => void
   setAnimationPreview: (preview: ViewState['animationPreview']) => void
   // Kept between CODE_PREVIEW_WIDTH's min and max.
@@ -236,7 +236,7 @@ export function createViewStore() {
         height: TIMELINE_HEIGHT.default,
         animation: null,
         time: 0,
-        keyframe: null,
+        keyframes: [],
       },
       animationPreview: null,
       importReport: null,
@@ -288,7 +288,7 @@ export function createViewStore() {
           changes.animation !== undefined &&
           changes.animation !== get().timeline.animation
         ) {
-          timeline.keyframe = changes.keyframe ?? null
+          timeline.keyframes = changes.keyframes ?? []
         }
         set({ timeline })
       },

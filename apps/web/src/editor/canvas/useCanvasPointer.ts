@@ -5,6 +5,8 @@ import {
   useState,
 } from 'react'
 import {
+  type Corner,
+  dragRadius,
   type Handle,
   type HandleSide,
   type ResizeStart,
@@ -12,7 +14,13 @@ import {
 } from '../../lib/resize.ts'
 import { addOffset } from '../../lib/udim2.ts'
 import { resolveProps } from '../../model/defaults.ts'
-import { type Box, drawnScale, isLaidOut } from '../../model/layout.ts'
+import {
+  absoluteBox,
+  type Box,
+  cornerRadiusPixels,
+  drawnScale,
+  isLaidOut,
+} from '../../model/layout.ts'
 import { boxBetween, elementsInBox } from '../../model/marquee.ts'
 import { topLevelNodes } from '../../model/tree.ts'
 import type { NodeId, UDim2 } from '../../model/types.ts'
@@ -88,6 +96,17 @@ type DragAction =
       // parents'): a pointer move is divided by it.
       unit: number
       snap: SnapContext | null
+    }
+  | {
+      kind: 'radius'
+      // Rounding the corners with a corner's rounding handle (one radius
+      // for all four, as UICorner has).
+      id: NodeId
+      corner: Corner
+      start: number // the radius when the drag began, in pixels
+      width: number // the element's size, for the largest radius
+      height: number
+      unit: number // as for resize
     }
   | {
       kind: 'marquee'
@@ -208,6 +227,30 @@ export function useCanvasPointer(scale: number) {
     // typed value to the element it belongs to, before the selection changes.
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur()
+    }
+
+    // ---- A rounding handle? (Set in from each corner of the selected
+    // element, see RadiusHandles.)
+    const radiusEl = clicked.closest<HTMLElement>('[data-radius-x]')
+    const radiusOwner = radiusEl?.closest<HTMLElement>('[data-node-id]')
+    if (radiusEl && radiusOwner?.dataset.nodeId) {
+      const id = radiusOwner.dataset.nodeId
+      const doc = shownDocument()
+      const screen = screenOf(useViewStore.getState())
+      const box = absoluteBox(doc, id, screen)
+      beginDrag(event, {
+        kind: 'radius',
+        id,
+        corner: {
+          x: Number(radiusEl.dataset.radiusX) as Corner['x'],
+          y: Number(radiusEl.dataset.radiusY) as Corner['y'],
+        },
+        start: cornerRadiusPixels(doc, id, screen),
+        width: box.width,
+        height: box.height,
+        unit: drawnScale(doc, id, screen),
+      })
+      return
     }
 
     // ---- A resize handle? (They sit inside the selected element.)
@@ -343,6 +386,28 @@ export function useCanvasPointer(scale: number) {
     // rounding to whole pixels never adds up into drift.
     let dx = screenDx / scale
     let dy = screenDy / scale
+
+    // Rounding: one radius for every corner, in pixels. The first move
+    // adds a UICorner if there isn't one (in the same undo step).
+    if (current.kind === 'radius') {
+      const radius = dragRadius(
+        current.start,
+        current.corner,
+        dx / current.unit,
+        dy / current.unit,
+        current.width,
+        current.height,
+      )
+      const { document, addModifier, updateModifier } =
+        useDocumentStore.getState()
+      if (!document.nodes[current.id]?.modifiers?.UICorner) {
+        addModifier(current.id, 'UICorner')
+      }
+      updateModifier(current.id, 'UICorner', {
+        CornerRadius: { s: 0, o: radius },
+      })
+      return
+    }
 
     // Snap, unless snapping is off or Cmd/Ctrl is held to place freely.
     const snapOn = useViewStore.getState().snapping
