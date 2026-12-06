@@ -17,6 +17,7 @@ import { boxBetween, elementsInBox } from '../../model/marquee.ts'
 import { topLevelNodes } from '../../model/tree.ts'
 import type { NodeId, UDim2 } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { shownDocument } from './shownDocument.ts'
 import {
   type Guide,
   type SnapContext,
@@ -214,7 +215,7 @@ export function useCanvasPointer(scale: number) {
     const handleOwner = handleEl?.closest<HTMLElement>('[data-node-id]')
     if (handleEl && handleOwner?.dataset.nodeId) {
       const id = handleOwner.dataset.nodeId
-      const doc = useDocumentStore.getState().document
+      const doc = shownDocument()
       const p = resolveProps(doc.nodes[id])
       const screen = screenOf(useViewStore.getState())
       const unit = drawnScale(doc, id, screen)
@@ -267,7 +268,8 @@ export function useCanvasPointer(scale: number) {
       store.select(id)
     }
 
-    const { document: doc, selection } = useDocumentStore.getState()
+    const { selection } = useDocumentStore.getState()
+    const doc = shownDocument()
     if (!selection.includes(id)) return // Shift-click just unselected it
 
     const startPositions = new Map<NodeId, UDim2>()
@@ -320,8 +322,12 @@ export function useCanvasPointer(scale: number) {
       current.started = true
       const box = boxBetween(current.start, gamePoint(event))
       setMarquee(box)
-      const { document: doc, setSelection } = useDocumentStore.getState()
-      const hits = elementsInBox(doc, box, screenOf(useViewStore.getState()))
+      const { setSelection } = useDocumentStore.getState()
+      const hits = elementsInBox(
+        shownDocument(),
+        box,
+        screenOf(useViewStore.getState()),
+      )
       setSelection([...current.base, ...hits])
       return
     }

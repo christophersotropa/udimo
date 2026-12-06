@@ -1,4 +1,5 @@
 import { useShallow } from 'zustand/react/shallow'
+import { posedDocument } from '../model/animations.ts'
 import { visualBox } from '../model/layout.ts'
 import { useDocumentStore } from '../store/documentStore.ts'
 import { currentView, screenOf, useViewStore } from '../store/viewStore.ts'
@@ -26,9 +27,14 @@ export function StatusBar() {
   const { setSnapping, fit } = useViewStore.getState()
   const note = SAVE_NOTES[status]
 
+  // Measured as shown: at the timeline's playhead while it's open.
+  const pose = useViewStore((state) => state.animationPreview?.pose)
   const selected = useDocumentStore(
     useShallow((state) => {
-      const { document, selection } = state
+      const { selection } = state
+      const document = pose
+        ? posedDocument(state.document, pose)
+        : state.document
       if (selection.length > 1) return { many: selection.length }
       const id = selection[0] ?? document.rootId
       const node = document.nodes[id]

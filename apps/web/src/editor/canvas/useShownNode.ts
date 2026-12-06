@@ -4,10 +4,11 @@ import type { NodeId } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { useViewStore } from '../../store/viewStore.ts'
 
-// An element as the canvas should draw it: as it's stored, or in its hover
+// An element as the canvas should draw it: as it's stored, at the open
+// timeline's playhead if its animation moves the element, and in its hover
 // or pressed look while that look is being previewed (Properties' Hover
-// and press section). The preview only counts while the element is the
-// one selected, so it can't linger after you click away.
+// and press section). The look preview only counts while the element is
+// the one selected, so it can't linger after you click away.
 export function useShownNode(id: NodeId) {
   const node = useDocumentStore((state) => state.document.nodes[id])
   const onlySelected = useDocumentStore(
@@ -16,8 +17,15 @@ export function useShownNode(id: NodeId) {
   const look = useViewStore((state) =>
     state.statePreview?.id === id ? state.statePreview.look : null,
   )
-  return useMemo(
-    () => (node && look && onlySelected ? nodeInLook(node, look) : node),
-    [node, look, onlySelected],
-  )
+  // This element's properties at the timeline's playhead, if the open
+  // timeline's animation moves it. (Only animated elements get a new
+  // object here as the playhead moves, so only they redraw.)
+  const posed = useViewStore((state) => state.animationPreview?.pose[id])
+  return useMemo(() => {
+    if (!node) return node
+    const animated = posed
+      ? { ...node, props: { ...node.props, ...posed } }
+      : node
+    return look && onlySelected ? nodeInLook(animated, look) : animated
+  }, [node, posed, look, onlySelected])
 }

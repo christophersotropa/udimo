@@ -4,6 +4,7 @@ import { visualBox } from '../../model/layout.ts'
 import { resolveModifier } from '../../model/modifiers.ts'
 import { pageLayoutAround, pagesOf, shownPageOf } from '../../model/pages.ts'
 import { nodeInLook } from '../../model/states.ts'
+import { posedDocument } from '../../model/animations.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { currentView, screenOf, useViewStore } from '../../store/viewStore.ts'
 import { ScreenLabel } from './ScreenLabel.tsx'
@@ -68,18 +69,21 @@ function SnapGuides() {
 function SizeBadge() {
   const screen = useViewStore(screenOf)
   const preview = useViewStore((state) => state.statePreview)
+  const pose = useViewStore((state) => state.animationPreview?.pose)
   const badge = useDocumentStore(
     useShallow((state) => {
       if (state.selection.length !== 1) return null
       const id = state.selection[0]
-      const stored = state.document.nodes[id]
+      // As shown: at the timeline's playhead, then in a previewed look.
+      const shown = pose ? posedDocument(state.document, pose) : state.document
+      const stored = shown.nodes[id]
       const look = preview?.id === id ? preview.look : null
       const node = stored && look ? nodeInLook(stored, look) : stored
       if (!node || !resolveProps(node).Visible) return null
       // As it appears, UIScale included (Roblox's AbsoluteSize).
       const doc = look
-        ? { ...state.document, nodes: { ...state.document.nodes, [id]: node } }
-        : state.document
+        ? { ...shown, nodes: { ...shown.nodes, [id]: node } }
+        : shown
       const box = visualBox(doc, id, screen)
       const size = `${Math.round(box.width)} × ${Math.round(box.height)}`
       return {

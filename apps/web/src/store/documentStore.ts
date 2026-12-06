@@ -1,8 +1,8 @@
-import { produce } from 'immer'
+import { current, isDraft, produce } from 'immer'
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { createId } from '../lib/ids.ts'
-import { newAnimationName } from '../model/animations.ts'
+import { newAnimationName, withValueAt } from '../model/animations.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import {
   canConnect,
@@ -24,7 +24,9 @@ import {
   zeroOf,
 } from '../model/graph.ts'
 import {
+  isLogicProperty,
   type LogicPropertyName,
+  type LogicValue,
   propertyFits,
   startingValue,
 } from '../model/logicProperties.ts'
@@ -51,6 +53,13 @@ export type DocumentState = {
   // Ids of the selected elements, in the order they were selected. This is
   // editor state, not part of the document: it's never exported or undone.
   selection: NodeId[]
+  // While the animation timeline is open and paused: the animation it
+  // shows and the playhead's time. A change (updateProps) to a property
+  // that animation has a track for then sets a keyframe at that time
+  // instead of changing the design, since that's what the canvas shows
+  // there. Editor state, like the selection: never saved or undone.
+  keyframeCapture: { animation: string; time: number } | null
+  setKeyframeCapture: (capture: DocumentState['keyframeCapture']) => void
   // Undo history: earlier versions of the document (newest last), and the
   // versions you've undone, ready for redo (newest last).
   past: UiDocument[]
@@ -243,6 +252,8 @@ export function createDocumentStore(
       return {
         document: initialDocument,
         selection: [],
+        keyframeCapture: null,
+        setKeyframeCapture: (keyframeCapture) => set({ keyframeCapture }),
         past: [],
         future: [],
 
@@ -399,10 +410,31 @@ export function createDocumentStore(
         },
 
         updateProps: (id, props) => {
+          const capture = get().keyframeCapture
           change((doc) => {
             const node = getNode(doc, id)
             for (const key of Object.keys(props) as (keyof Props)[]) {
               const value = props[key]
+              // Capturing, and the animation has a track for it: the value
+              // goes into a keyframe at the playhead instead. (Read afresh
+              // each time: a resize keys Size and Position in one go.)
+              const animation = capture && doc.animations?.[capture.animation]
+              if (animation && value !== undefined && isLogicProperty(key)) {
+                // A snapshot of the draft (or, after an earlier key in this
+                // same change, the plain object put there).
+                const keyed = withValueAt(
+                  isDraft(animation) ? current(animation) : animation,
+                  id,
+                  key,
+                  capture.time,
+                  structuredClone(value) as LogicValue,
+                  createId(),
+                )
+                if (keyed) {
+                  doc.animations![capture.animation] = keyed
+                  continue
+                }
+              }
               if (value === undefined) {
                 delete node.props[key]
               } else {

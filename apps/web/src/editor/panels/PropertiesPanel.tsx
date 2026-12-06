@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { formatNumber } from '../../lib/numbers.ts'
 import {
   formatRect,
   formatVector2,
@@ -127,7 +129,31 @@ function NodeProperties({
   query: string
   setQuery: (query: string) => void
 }) {
-  const node = useDocumentStore((state) => state.document.nodes[id])
+  const stored = useDocumentStore((state) => state.document.nodes[id])
+  // While the animation timeline is open: this element's properties at
+  // the playhead (what the canvas shows), and the ones its animation has
+  // tracks for, whose changes set keyframes there.
+  const posed = useViewStore((state) => state.animationPreview?.pose[id])
+  const capture = useDocumentStore((state) => state.keyframeCapture)
+  const keyed = useDocumentStore(
+    useShallow((state) => {
+      const capture = state.keyframeCapture
+      const animation =
+        capture && state.document.animations?.[capture.animation]
+      return animation
+        ? animation.tracks
+            .filter((t) => t.element === id)
+            .map((t) => t.property)
+        : []
+    }),
+  )
+  const node = useMemo(
+    () =>
+      stored && posed
+        ? { ...stored, props: { ...stored.props, ...posed } }
+        : stored,
+    [stored, posed],
+  )
   const renameNode = useDocumentStore((state) => state.renameNode)
   const updateProps = useDocumentStore((state) => state.updateProps)
   // Which layout the parent uses, if this element is placed by one.
@@ -229,6 +255,14 @@ function NodeProperties({
           )}
         </Popover>
       </div>
+      {/* Editing mid-animation: say which changes become keyframes. */}
+      {capture && keyed.length > 0 && (
+        <p className="border-b border-line bg-select-soft px-3 py-2 text-note text-pretty text-ink">
+          At {formatNumber(capture.time)} s in the timeline: changing{' '}
+          {keyed.join(', ')} sets a keyframe there. Other properties change the
+          design.
+        </p>
+      )}
 
       <div className="border-b border-line px-3 py-2">
         <input
