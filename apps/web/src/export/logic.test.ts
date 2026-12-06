@@ -701,3 +701,34 @@ describe('animations', () => {
     )
   })
 })
+
+describe('comment boxes', () => {
+  it('put their title above the handlers whose event is inside them', () => {
+    const { doc: shop, buy, window } = shopDocument()
+    const logic: LogicGraph = {
+      nodes: {
+        press: {
+          ...node('press', 'Activated', undefined, buy),
+          at: { x: 100, y: 100 },
+        },
+        show: {
+          ...node('show', 'Show', undefined, window),
+          at: { x: 400, y: 100 },
+        },
+      },
+      wires: [wire('press', 'show')],
+      comments: {
+        k: {
+          id: 'k',
+          title: 'Shop\nopen',
+          color: 'blue',
+          at: { x: 50, y: 50 },
+          size: { width: 600, height: 200 },
+        },
+      },
+    }
+    expect(logicScriptSource(withLogic(shop, logic))).toContain(
+      '-- Shop open\n-- When BuyButton is pressed\nbuyButton.Activated:Connect',
+    )
+  })
+})

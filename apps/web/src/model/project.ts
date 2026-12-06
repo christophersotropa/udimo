@@ -21,8 +21,10 @@ import {
 } from './enums.ts'
 import { FONTS } from './fonts.ts'
 import {
+  COMMENT_COLORS,
   COMPARE_OPERATORS,
   connectionOf,
+  type GraphComment,
   GRAPH_NODE_KINDS,
   type GraphNode,
   type GraphNodeId,
@@ -595,6 +597,8 @@ function readLogic(
 
   const graph: LogicGraph = { nodes: graphNodes, wires: [] }
   if (variables) graph.variables = variables
+  const comments = readComments(value.comments)
+  if (comments) graph.comments = comments
   const wireIds = new Set<string>()
   // The flow ways out and value inputs already taken: one wire each.
   const taken = new Set<string>()
@@ -633,6 +637,39 @@ function readLogic(
     graph.wires.push(wire)
   }
   return graph
+}
+
+// The graph's comment boxes (GraphComment), each checked: a title, one of
+// the colours, a place and a size. undefined when there are none.
+function readComments(
+  value: unknown,
+): Record<string, GraphComment> | undefined {
+  if (value === undefined) return undefined
+  const broken = () => fail('The logic graph has a broken comment.')
+  if (!isRecord(value)) broken()
+  const comments: Record<string, GraphComment> = {}
+  for (const [id, raw] of Object.entries(value as JsonRecord)) {
+    if (!isSafeId(id) || !isRecord(raw) || raw.id !== id) broken()
+    const c = raw as JsonRecord
+    const size = c.size as JsonRecord
+    const ok =
+      isString(c.title) &&
+      COMMENT_COLORS.includes(c.color as never) &&
+      isVector2(c.at) &&
+      isRecord(c.size) &&
+      isPositive(size.width) &&
+      isPositive(size.height)
+    if (!ok) broken()
+    const at = c.at as { x: number; y: number }
+    comments[id] = {
+      id,
+      title: c.title as string,
+      color: c.color as GraphComment['color'],
+      at: { x: at.x, y: at.y },
+      size: { width: size.width as number, height: size.height as number },
+    }
+  }
+  return comments
 }
 
 // The graph's variables (LogicVariable), each checked: a name, a type,
