@@ -246,3 +246,42 @@ dialog::backdrop {
 .logic-graph .react-flow__edge.value-wire.selected path {
   stroke: var(--color-select);
 }
+/* Comment boxes on the logic graph (CommentView): a faint tint of their
+   colour behind the graph nodes, the same colour stronger on the swatch.
+   (Plain classes, not Tailwind's, so the colour's name can pick one.) */
+.logic-graph .comment-box {
+  --comment: 154 154 154;
+  background-color: rgb(var(--comment) / 0.1);
+  box-shadow: inset 0 2.25rem 0 rgb(var(--comment) / 0.12);
+}
+.logic-graph .comment-box .comment-swatch {
+  background-color: rgb(var(--comment));
+}
+.logic-graph .comment-gray {
+  --comment: 154 154 154;
+}
+.logic-graph .comment-blue {
+  --comment: 92 140 255;
+}
+.logic-graph .comment-green {
+  --comment: 76 183 130;
+}
+.logic-graph .comment-purple {
+  --comment: 157 134 233;
+}
+.logic-graph .comment-amber {
+  --comment: 227 176 74;
+}
+.logic-graph .comment-rose {
+  --comment: 229 128 155;
+}
+.logic-graph .comment-resize-line {
+  border-color: var(--color-select);
+}
+.logic-graph .comment-resize-handle {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 2px;
+  background-color: var(--color-select);
+}

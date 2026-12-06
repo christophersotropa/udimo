@@ -487,6 +487,21 @@ describe('logic graphs in project files', () => {
   })
 })
 
+describe('comment boxes in project files', () => {
+  it('are kept, and broken ones fail the file', () => {
+    const { store } = shopDocument()
+    store.getState().addGraphNode('Activated', { x: 0, y: 0 })
+    const id = store
+      .getState()
+      .addComment({ x: 0, y: 0 }, { width: 300, height: 200 })
+    const withComment = store.getState().document
+    expect(parseProject(serializeProject(withComment))).toEqual(withComment)
+    const data = JSON.parse(serializeProject(withComment))
+    data.document.logic.comments[id].color = 'plaid'
+    expect(() => parseProject(JSON.stringify(data))).toThrow('broken comment')
+  })
+})
+
 describe('animations in project files', () => {
   it('are kept, keyframes in time order', () => {
     const { doc } = slideInDocument()

@@ -6,6 +6,7 @@ import {
   type GraphNodeId,
   type GraphNodeKind,
   isEvent,
+  inComment,
   isUsable,
   isValueNode,
   nextNode,
@@ -492,6 +493,14 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
     const { operator } = settingsOf(node)
     return `${expression(node, 'a')} ${operator} ${expression(node, 'b')}`
   }
+  // The titles of the comment boxes an event sits in, as Luau comments,
+  // so the script keeps the graph's notes ("-- Shop open/close").
+  const commentTitles = (event: GraphNode) =>
+    Object.values(graph.comments ?? {})
+      .filter((comment) => inComment(comment, event))
+      .map((comment) => comment.title.replace(/\s+/g, ' ').trim())
+      .filter((title) => title !== '')
+      .map((title) => `-- ${title}`)
   const elementOf = (node: GraphNode) =>
     node.element === null ? '' : elementNames.get(node.element)!
 
@@ -551,6 +560,7 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
       ? remoteNames.get(remoteOf(event))!
       : elementOf(event)
     write([], '')
+    write([event.id], ...commentTitles(event))
     write(
       [event.id],
       `-- When ${when(name)}`,
@@ -566,7 +576,7 @@ export function compileLogic(doc: UiDocument): CompiledLogic | null {
   // connected, so a Wait in it can't hold them up.
   for (const { event, steps } of starts) {
     write([], '')
-    write([event.id], '-- When the UI starts')
+    write([event.id], ...commentTitles(event), '-- When the UI starts')
     writeSteps(steps, 0)
   }
   return {

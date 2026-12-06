@@ -351,6 +351,49 @@ export type LogicGraph = {
   nodes: Record<GraphNodeId, GraphNode>
   wires: Wire[]
   variables?: Record<VariableId, LogicVariable>
+  comments?: Record<string, GraphComment>
+}
+
+// ---------- Comments ----------
+
+// A comment box: a titled, coloured area behind graph nodes, to group and
+// explain them ("Shop open/close"). Moving it moves the nodes inside it.
+// It's a note, not logic: the script only gets its title, as a comment
+// above the handlers it holds.
+export const COMMENT_COLORS = [
+  'gray',
+  'blue',
+  'green',
+  'purple',
+  'amber',
+  'rose',
+] as const
+export type CommentColor = (typeof COMMENT_COLORS)[number]
+
+export type GraphComment = {
+  id: string
+  title: string
+  color: CommentColor
+  at: { x: number; y: number } // its top-left corner, in graph pixels
+  size: { width: number; height: number }
+}
+
+// True if a graph node is inside a comment box: its top-left corner is.
+export function inComment(comment: GraphComment, node: GraphNode): boolean {
+  return (
+    node.at.x >= comment.at.x &&
+    node.at.y >= comment.at.y &&
+    node.at.x <= comment.at.x + comment.size.width &&
+    node.at.y <= comment.at.y + comment.size.height
+  )
+}
+
+// The graph nodes inside a comment box.
+export function nodesInComment(
+  graph: LogicGraph,
+  comment: GraphComment,
+): GraphNode[] {
+  return Object.values(graph.nodes).filter((node) => inComment(comment, node))
 }
 
 export const isEvent = (node: GraphNode) =>

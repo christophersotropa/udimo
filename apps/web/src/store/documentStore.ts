@@ -3,12 +3,14 @@ import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { createId } from '../lib/ids.ts'
 import { newAnimationName, withValueAt } from '../model/animations.ts'
+import type { GraphFragment } from '../model/graphClipboard.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import {
   canConnect,
   canTarget,
   connectionOf,
   type GraphNodeId,
+  type GraphComment,
   type GraphNodeKind,
   isFlowWire,
   type LogicGraph,
@@ -144,8 +146,26 @@ export type DocumentState = {
     fromPin?: string,
     toPin?: string,
   ) => boolean
-  // Deletes graph nodes (with every wire touching them) and wires.
+  // Deletes graph nodes (with every wire touching them), comment boxes
+  // (by id, in the same list) and wires.
   deleteGraphItems: (nodeIds: GraphNodeId[], wireIds: WireId[]) => void
+  // Pastes a copied fragment (see model/graphClipboard.ts), moved by
+  // `offset`, as one undo step. Everything gets a new id; returns the new
+  // ids (graph nodes and comment boxes).
+  addGraphFragment: (
+    fragment: GraphFragment,
+    offset: { x: number; y: number },
+  ) => string[]
+  // A comment box at a place and size (see GraphComment); returns its id.
+  addComment: (
+    at: { x: number; y: number },
+    size: { width: number; height: number },
+  ) => string
+  // Renames, recolours, moves or resizes a comment box.
+  updateComment: (
+    id: string,
+    changes: Partial<Omit<GraphComment, 'id'>>,
+  ) => void
   // Points a graph node at an element (its element reference). Returns
   // false (and changes nothing) if the node can't use that element (see
   // canTarget in model/graph.ts).
@@ -206,6 +226,12 @@ function removeFromParent(doc: UiDocument, node: UiNode) {
 function keepExistingSelection(state: DocumentState) {
   state.selection = state.selection.filter((id) => state.document.nodes[id])
 }
+
+// True if a graph has nothing in it worth keeping in the file.
+const isEmptyGraph = (logic: LogicGraph) =>
+  Object.keys(logic.nodes).length === 0 &&
+  Object.keys(logic.variables ?? {}).length === 0 &&
+  Object.keys(logic.comments ?? {}).length === 0
 
 // Drops wires that no longer fit their pins (after a variable changed
 // type, say, a value wire may carry the wrong one). Only touches the list
@@ -529,11 +555,12 @@ export function createDocumentStore(
         moveGraphNodes: (moves) => {
           change((doc) => {
             for (const [id, at] of Object.entries(moves)) {
-              const node = doc.logic?.nodes[id]
+              // A graph node or a comment box: both have a place.
+              const item = doc.logic?.nodes[id] ?? doc.logic?.comments?.[id]
               // Only write real moves, so a drag that ends where it began
               // saves no undo step.
-              if (node && (node.at.x !== at.x || node.at.y !== at.y)) {
-                node.at = { x: at.x, y: at.y }
+              if (item && (item.at.x !== at.x || item.at.y !== at.y)) {
+                item.at = { x: at.x, y: at.y }
               }
             }
           })
@@ -590,14 +617,88 @@ export function createDocumentStore(
             // change, and would save an undo step that does nothing).
             if (kept.length !== logic.wires.length) logic.wires = kept
             for (const id of nodes) delete logic.nodes[id]
-            // An empty graph goes away, so the file doesn't keep an empty
-            // one (unless it still has variables).
-            if (
-              Object.keys(logic.nodes).length === 0 &&
-              Object.keys(logic.variables ?? {}).length === 0
-            ) {
-              delete doc.logic
+            // Comment boxes are deleted by id too (not what's inside them).
+            for (const id of nodeIds) {
+              if (logic.comments?.[id]) delete logic.comments[id]
             }
+            if (logic.comments && Object.keys(logic.comments).length === 0) {
+              delete logic.comments
+            }
+            // An empty graph goes away, so the file doesn't keep an empty
+            // one (unless it still has variables or comments).
+            if (isEmptyGraph(logic)) delete doc.logic
+          })
+        },
+
+        addGraphFragment: (fragment, offset) => {
+          const ids = new Map<string, string>()
+          for (const item of [...fragment.nodes, ...fragment.comments]) {
+            ids.set(item.id, createId())
+          }
+          const moved = (at: { x: number; y: number }) => ({
+            x: Math.round(at.x + offset.x),
+            y: Math.round(at.y + offset.y),
+          })
+          change((doc) => {
+            const logic = (doc.logic ??= { nodes: {}, wires: [] })
+            for (const node of fragment.nodes) {
+              const id = ids.get(node.id)!
+              logic.nodes[id] = {
+                ...structuredClone(node),
+                id,
+                at: moved(node.at),
+              }
+            }
+            for (const wire of fragment.wires) {
+              logic.wires.push({
+                ...wire,
+                id: createId(),
+                from: ids.get(wire.from)!,
+                to: ids.get(wire.to)!,
+              })
+            }
+            for (const comment of fragment.comments) {
+              const id = ids.get(comment.id)!
+              logic.comments ??= {}
+              logic.comments[id] = {
+                ...structuredClone(comment),
+                id,
+                at: moved(comment.at),
+              }
+            }
+            // A pasted node may use a variable this graph doesn't have (or
+            // no longer has): its wires are checked like any others.
+            pruneWires(logic)
+          })
+          return [...ids.values()]
+        },
+
+        addComment: (at, size) => {
+          const id = createId()
+          change((doc) => {
+            const logic = (doc.logic ??= { nodes: {}, wires: [] })
+            logic.comments ??= {}
+            logic.comments[id] = {
+              id,
+              title: 'Comment',
+              color: 'gray',
+              at: { x: Math.round(at.x), y: Math.round(at.y) },
+              size: {
+                width: Math.round(size.width),
+                height: Math.round(size.height),
+              },
+            }
+          })
+          return id
+        },
+
+        updateComment: (id, changes) => {
+          const comment = get().document.logic?.comments?.[id]
+          if (!comment) return
+          const next = { ...comment, ...structuredClone(changes), id }
+          if (JSON.stringify(next) === JSON.stringify(comment)) return
+          change((doc) => {
+            doc.logic!.comments![id] = next
           })
         },
 
@@ -729,7 +830,7 @@ export function createDocumentStore(
             if (Object.keys(logic.variables!).length === 0) {
               delete logic.variables
             }
-            if (Object.keys(logic.nodes).length === 0 && !logic.variables) {
+            if (isEmptyGraph(logic)) {
               delete doc.logic
             }
           })

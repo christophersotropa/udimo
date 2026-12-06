@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UiDocument } from '../model/types.ts'
+import { copyGraphItems } from '../model/graphClipboard.ts'
 import { createDocumentStore } from './documentStore.ts'
 
 // Checks the rule every document must follow: each node's parentId and its
@@ -696,5 +697,49 @@ describe('the logic graph', () => {
     s().setKeyframeCapture(null)
     s().updateProps(frame, { Position: position(0.9) })
     expect(s().document.nodes[frame].props.Position).toEqual(position(0.9))
+  })
+
+  it('pastes a fragment with new ids, moved, as one undo step', () => {
+    const { s, pressed, show, hide } = setup()
+    s().connectGraphNodes(pressed, show)
+    s().connectGraphNodes(show, hide)
+    const fragment = copyGraphItems(s().document.logic!, [pressed, show])!
+    const steps = s().past.length
+    const ids = s().addGraphFragment(fragment, { x: 0, y: 100 })
+    expect(s().past).toHaveLength(steps + 1)
+    expect(ids).toHaveLength(2)
+    expect(ids).not.toContain(pressed)
+    const logic = s().document.logic!
+    expect(logic.nodes[ids[0]]).toMatchObject({
+      kind: 'Activated',
+      at: { x: 0, y: 100 },
+    })
+    // The copy is wired to itself, not to the originals.
+    expect(logic.wires.at(-1)).toMatchObject({ from: ids[0], to: ids[1] })
+    expect(logic.wires).toHaveLength(3)
+  })
+
+  it('makes, changes, moves and deletes comment boxes', () => {
+    const { s, pressed, show, hide } = setup()
+    const id = s().addComment({ x: 10.4, y: 20 }, { width: 300, height: 200 })
+    expect(s().document.logic!.comments![id]).toEqual({
+      id,
+      title: 'Comment',
+      color: 'gray',
+      at: { x: 10, y: 20 },
+      size: { width: 300, height: 200 },
+    })
+    s().updateComment(id, { title: 'Shop', color: 'blue' })
+    s().moveGraphNodes({ [id]: { x: 50, y: 60 } })
+    expect(s().document.logic!.comments![id]).toMatchObject({
+      title: 'Shop',
+      color: 'blue',
+      at: { x: 50, y: 60 },
+    })
+    // Deleting the box leaves what's in it; an emptied graph goes.
+    s().deleteGraphItems([id], [])
+    expect(s().document.logic!.comments).toBeUndefined()
+    s().deleteGraphItems([pressed, show, hide], [])
+    expect(s().document.logic).toBeUndefined()
   })
 })

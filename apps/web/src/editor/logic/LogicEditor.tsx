@@ -36,6 +36,7 @@ import {
   isFlowWire,
   kindFits,
   type LogicGraph,
+  nodesInComment,
   pinsOf,
   settingsOf,
   settingsProblem,
@@ -58,7 +59,15 @@ import { AddNodeMenu } from './AddNodeMenu.tsx'
 import { CodePreview } from './CodePreview.tsx'
 import { ElementPicker } from './ElementPicker.tsx'
 import { type GraphFlowNode, GraphNodeView } from './GraphNodeView.tsx'
+import { type CommentFlowNode, CommentView } from './CommentView.tsx'
 import { PickElementContext } from './pickElement.ts'
+import {
+  copyGraphItems,
+  fragmentCorner,
+  type GraphFragment,
+} from '../../model/graphClipboard.ts'
+
+type XY = { x: number; y: number }
 import { VariablesMenu } from './VariablesMenu.tsx'
 
 // The Logic side of the editor: the logic graph (model/graph.ts), drawn
@@ -70,7 +79,18 @@ import { VariablesMenu } from './VariablesMenu.tsx'
 // plus a few things only it cares about: which graph nodes are selected
 // and how big each one measured. Edits go back to the store.
 
-const NODE_TYPES = { graph: GraphNodeView }
+const NODE_TYPES = { graph: GraphNodeView, comment: CommentView }
+// What React Flow draws: graph nodes, and comment boxes behind them.
+type FlowNode = GraphFlowNode | CommentFlowNode
+
+// What Copy or Cut last took from the graph (see model/graphClipboard.ts).
+// Kept while you switch sides, like the Design side's clipboard.
+let clipboard: GraphFragment | null = null
+// How far a duplicate (or a paste with the pointer away from the graph)
+// lands from the originals, in graph pixels.
+const PASTE_OFFSET = 40
+// Room round the graph nodes a new comment box goes round.
+const COMMENT_PADDING = 24
 const EMPTY_GRAPH: LogicGraph = { nodes: {}, wires: [] }
 // A graph node's size on the graph (GraphNodeView: w-52, two 32px rows),
 // and its header's height (its flow pins sit halfway down it).
@@ -122,11 +142,15 @@ function LogicCanvas() {
   // only React Flow knows. (Adjusting state while rendering, as the
   // Explorer does for the selection: see "You Might Not Need an Effect"
   // in React's docs.)
-  const [nodes, setNodes] = useState(() => toFlowNodes(doc, []))
+  // Graph nodes and comments just pasted or made, which start selected.
+  const [justAdded, setJustAdded] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
+  const [nodes, setNodes] = useState(() => toFlowNodes(doc, [], justAdded))
   const [synced, setSynced] = useState(doc)
   if (synced !== doc) {
     setSynced(doc)
-    setNodes((previous) => toFlowNodes(doc, previous))
+    setNodes((previous) => toFlowNodes(doc, previous, justAdded))
   }
 
   // Wires: only their selection is React Flow's.
@@ -156,12 +180,25 @@ function LogicCanvas() {
   // Everything React Flow reports about nodes: moves go to the store (one
   // undo step per drag, see onNodeDragStart), the rest only to its copy.
   // Deleting is onDelete's job.
+  // A comment box being dragged takes the graph nodes inside it along:
+  // where each started, noted when the drag begins (see onDragStart).
+  const carried = useRef(
+    new Map<string, { from: XY; nodes: Map<GraphNodeId, XY> }>(),
+  )
   const onNodesChange = useCallback(
-    (changes: NodeChangeset<GraphFlowNode>) => {
-      const moves: Record<GraphNodeId, { x: number; y: number }> = {}
+    (changes: NodeChangeset<FlowNode>) => {
+      const moves: Record<string, XY> = {}
       for (const change of changes) {
         if (change.type === 'position' && change.position) {
           moves[change.id] = change.position
+          const box = carried.current.get(change.id)
+          if (box) {
+            const dx = change.position.x - box.from.x
+            const dy = change.position.y - box.from.y
+            for (const [id, at] of box.nodes) {
+              moves[id] = { x: at.x + dx, y: at.y + dy }
+            }
+          }
         }
       }
       setNodes((previous) => changes.applyTo(previous))
@@ -332,6 +369,167 @@ function LogicCanvas() {
     [nodes, dropping],
   )
 
+  // Starting a drag (one node or a selection): one undo step, and note the
+  // graph nodes inside any comment box being dragged, so they come along.
+  // (Ones being dragged anyway aren't carried twice.)
+  function onDragStart(dragged: FlowNode[]) {
+    store().beginGroup()
+    carried.current.clear()
+    const graphNow = store().document.logic ?? EMPTY_GRAPH
+    const draggedIds = new Set(dragged.map((n) => n.id))
+    for (const node of dragged) {
+      const comment = graphNow.comments?.[node.id]
+      if (!comment) continue
+      const inside = nodesInComment(graphNow, comment).filter(
+        (n) => !draggedIds.has(n.id),
+      )
+      carried.current.set(comment.id, {
+        from: { ...comment.at },
+        nodes: new Map(inside.map((n) => [n.id, { ...n.at }])),
+      })
+    }
+  }
+  function onDragStop() {
+    carried.current.clear()
+    store().endGroup()
+  }
+
+  // What's selected on the graph: graph nodes and comment boxes.
+  const selectedItems = () =>
+    nodes.filter((node) => node.selected).map((node) => node.id)
+
+  // Selects these (pasted or new) and nothing else.
+  function selectOnly(ids: string[]) {
+    setNodes((previous) =>
+      previous.map((node) =>
+        node.selected ? { ...node, selected: false } : node,
+      ),
+    )
+    setSelectedWires(new Set())
+    setJustAdded(new Set(ids))
+  }
+
+  // Pastes a fragment so its top-left corner lands at `at` (one undo step).
+  function paste(fragment: GraphFragment, at: XY) {
+    const corner = fragmentCorner(fragment)
+    selectOnly(
+      store().addGraphFragment(fragment, {
+        x: at.x - corner.x,
+        y: at.y - corner.y,
+      }),
+    )
+  }
+
+  // The pointer's last place over the graph, so a paste lands there.
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+
+  // A comment box round the selected graph nodes (with room for its
+  // title), or a new one in the middle of the view if none is selected.
+  function addComment() {
+    const graphNow = store().document.logic ?? EMPTY_GRAPH
+    const chosen = nodes.filter(
+      (node) => node.selected && graphNow.nodes[node.id],
+    )
+    if (chosen.length > 0) {
+      const left = Math.min(...chosen.map((n) => n.position.x))
+      const top = Math.min(...chosen.map((n) => n.position.y))
+      const right = Math.max(
+        ...chosen.map(
+          (n) => n.position.x + (n.measured?.width ?? NODE_SIZE.width),
+        ),
+      )
+      const bottom = Math.max(
+        ...chosen.map(
+          (n) => n.position.y + (n.measured?.height ?? NODE_SIZE.height),
+        ),
+      )
+      const id = store().addComment(
+        { x: left - COMMENT_PADDING, y: top - COMMENT_PADDING - HEADER_HEIGHT },
+        {
+          width: right - left + COMMENT_PADDING * 2,
+          height: bottom - top + COMMENT_PADDING * 2 + HEADER_HEIGHT,
+        },
+      )
+      selectOnly([id])
+      return
+    }
+    const pane = paneRef.current?.getBoundingClientRect()
+    if (!pane) return
+    const middle = screenToFlowPosition({
+      x: pane.left + pane.width / 2,
+      y: pane.top + pane.height / 2,
+    })
+    selectOnly([
+      store().addComment(
+        { x: middle.x - 180, y: middle.y - 110 },
+        { width: 360, height: 220 },
+      ),
+    ])
+  }
+
+  // The graph's own shortcuts: ⌘C, ⌘X, ⌘V and ⌘D copy, cut, paste and
+  // duplicate graph nodes and comment boxes; C puts a comment box round
+  // the selection. (The editor's Design-side shortcuts are off here, see
+  // useKeyboardShortcuts.) Not while typing, or in a menu or dialog.
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target as HTMLElement
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return
+    }
+    if (target.closest('[role="menu"], dialog')) return
+    const command = event.metaKey || event.ctrlKey
+    const key = event.key.toLowerCase()
+    const graphNow = store().document.logic ?? EMPTY_GRAPH
+    const notice = useViewStore.getState().showNotice
+    if (command && (key === 'c' || key === 'x' || key === 'd')) {
+      const ids = selectedItems()
+      const fragment = copyGraphItems(graphNow, ids)
+      if (!fragment) return
+      event.preventDefault()
+      if (key === 'd') {
+        const corner = fragmentCorner(fragment)
+        paste(fragment, {
+          x: corner.x + PASTE_OFFSET,
+          y: corner.y + PASTE_OFFSET,
+        })
+        return
+      }
+      clipboard = fragment
+      if (key === 'x') store().deleteGraphItems(ids, [])
+      const n = fragment.nodes.length + fragment.comments.length
+      notice(`${key === 'x' ? 'Cut' : 'Copied'} ${n} item${n === 1 ? '' : 's'}`)
+    } else if (command && key === 'v') {
+      if (!clipboard) return
+      event.preventDefault()
+      // Where the pointer is, if it's over the graph; else beside where
+      // the copies came from.
+      const pane = paneRef.current?.getBoundingClientRect()
+      const p = pointer.current
+      const over =
+        pane && p
+          ? p.x >= pane.left &&
+            p.x <= pane.right &&
+            p.y >= pane.top &&
+            p.y <= pane.bottom
+          : false
+      const corner = fragmentCorner(clipboard)
+      paste(
+        clipboard,
+        over && p
+          ? screenToFlowPosition(p)
+          : { x: corner.x + PASTE_OFFSET, y: corner.y + PASTE_OFFSET },
+      )
+    } else if (!command && !event.altKey && key === 'c') {
+      event.preventDefault()
+      addComment()
+    }
+  })
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onShortcut(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
+
   const isEmpty = nodes.length === 0
   const pickerNode = picker ? graph.nodes[picker.id] : undefined
 
@@ -340,7 +538,7 @@ function LogicCanvas() {
   // really changes (not on every frame of a drag).
   const codePreview = useViewStore((state) => state.codePreview)
   const selectedKey = nodes
-    .filter((node) => node.selected)
+    .filter((node) => node.selected && node.type === 'graph')
     .map((node) => node.id)
     .join(' ')
   const selectedIds = useMemo(
@@ -355,9 +553,12 @@ function LogicCanvas() {
         ref={paneRef}
         className="logic-graph relative min-h-0 min-w-0"
         {...{ [ELEMENT_DROP_ATTRIBUTE]: '' }}
+        onPointerMove={(event) => {
+          pointer.current = { x: event.clientX, y: event.clientY }
+        }}
       >
         <PickElementContext value={pickElement}>
-          <ReactFlow<GraphFlowNode, Edge>
+          <ReactFlow<FlowNode, Edge>
             nodes={shownNodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
@@ -387,10 +588,13 @@ function LogicCanvas() {
             }
             onConnectEnd={onConnectEnd}
             // A drag is many small moves: make it one undo step.
-            onNodeDragStart={() => store().beginGroup()}
-            onNodeDragStop={() => store().endGroup()}
-            onSelectionDragStart={() => store().beginGroup()}
-            onSelectionDragStop={() => store().endGroup()}
+            onNodeDragStart={(_, __, dragged) => onDragStart(dragged)}
+            onNodeDragStop={onDragStop}
+            onSelectionDragStart={(_, dragged) => onDragStart(dragged)}
+            onSelectionDragStop={onDragStop}
+            // Selecting a comment box mustn't lift it over the graph nodes
+            // in it.
+            elevateNodesOnSelect={false}
             onPaneContextMenu={(event) => {
               event.preventDefault()
               openMenu(event.clientX, event.clientY)
@@ -402,6 +606,11 @@ function LogicCanvas() {
             // ⌘-scroll to zoom. Delete or Backspace removes the selection.
             selectionOnDrag
             selectionMode={SelectionMode.Partial}
+            // Shift-click (or ⌘-click) adds to the selection, as on the
+            // Design canvas. (Box select is a drag across empty space, so
+            // Shift needn't mean that here.)
+            multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+            selectionKeyCode={null}
             panOnDrag={[1]}
             panOnScroll
             zoomOnDoubleClick={false}
@@ -429,6 +638,12 @@ function LogicCanvas() {
                 Add node
               </Button>
               <VariablesMenu />
+              <Button
+                title="A box round the selected nodes, to group them (C)"
+                onClick={addComment}
+              >
+                Comment
+              </Button>
             </Panel>
             {!codePreview && (
               <Panel position="top-right">
@@ -446,7 +661,8 @@ function LogicCanvas() {
                 className="max-w-[calc(100%-8rem)] text-center text-note text-balance text-muted select-none"
               >
                 Right-click to add · drag from a dot to wire · drag elements in
-                from the Explorer · ⌫ to delete
+                from the Explorer · ⌘C ⌘V ⌘D copy, paste, duplicate · C comment
+                · ⌫ to delete
               </Panel>
             )}
           </ReactFlow>
@@ -550,55 +766,85 @@ function dropPreview(
     : { node: null, ok: false, label: 'The ScreenGui can’t be used here' }
 }
 
-// The store's graph nodes as React Flow nodes. Each keeps what React Flow
-// had found out about it (selected, measured size, mid-drag), and its old
-// `data` when nothing in it changed, so GraphNodeView's memo can skip it.
+// The store's graph nodes and comment boxes as React Flow nodes. Each
+// keeps what React Flow had found out about it (selected, measured size,
+// mid-drag), and its old `data` when nothing in it changed, so the views'
+// memo can skip it. Something new starts selected if it's in `justAdded`
+// (a paste, a new comment box).
 function toFlowNodes(
   doc: UiDocument,
-  previous: GraphFlowNode[],
-): GraphFlowNode[] {
+  previous: FlowNode[],
+  justAdded: ReadonlySet<string>,
+): FlowNode[] {
   const before = new Map(previous.map((node) => [node.id, node]))
   const graph = doc.logic ?? EMPTY_GRAPH
-  return Object.values(graph.nodes).map((graphNode) => {
-    const old = before.get(graphNode.id)
-    const found = graphNode.element ? doc.nodes[graphNode.element] : undefined
-    const element = found
-      ? { name: found.name, className: found.className }
-      : null
-    const problem = elementProblem(doc, graphNode)
-    const badSettings = settingsProblem(doc, graphNode)
-    const pins = pinsOf(graph, graphNode)
-    const wired = wiredInputs(doc, graphNode.id)
-    // Pins and wired inputs are small objects made afresh each time, so
-    // they're compared by their contents.
-    const sameData =
-      old &&
-      old.data.graphNode === graphNode &&
-      old.data.element?.name === element?.name &&
-      old.data.element?.className === element?.className &&
-      old.data.problem === problem &&
-      old.data.settingsProblem === badSettings &&
-      JSON.stringify(old.data.pins) === JSON.stringify(pins) &&
-      JSON.stringify(old.data.wired) === JSON.stringify(wired)
-    return {
-      id: graphNode.id,
-      type: 'graph',
-      position: graphNode.at,
-      data: sameData
-        ? old.data
-        : {
-            graphNode,
-            element,
-            problem,
-            settingsProblem: badSettings,
-            pins,
-            wired,
-          },
-      selected: old?.selected ?? false,
-      dragging: old?.dragging,
-      measured: old?.measured,
-    }
-  })
+  // Comment boxes first, and on a layer below, so they sit behind.
+  const comments: CommentFlowNode[] = Object.values(graph.comments ?? {}).map(
+    (comment) => {
+      const old = before.get(comment.id)
+      return {
+        id: comment.id,
+        type: 'comment',
+        position: comment.at,
+        width: comment.size.width,
+        height: comment.size.height,
+        zIndex: -1,
+        data:
+          old?.type === 'comment' && old.data.comment === comment
+            ? old.data
+            : { comment },
+        selected: old?.selected ?? justAdded.has(comment.id),
+        dragging: old?.dragging,
+        measured: old?.measured,
+      }
+    },
+  )
+  const graphNodes = Object.values(graph.nodes).map(
+    (graphNode): GraphFlowNode => {
+      const found = before.get(graphNode.id)
+      const old = found?.type === 'graph' ? found : undefined
+      const element = graphNode.element
+        ? doc.nodes[graphNode.element]
+        : undefined
+      const shown = element
+        ? { name: element.name, className: element.className }
+        : null
+      const problem = elementProblem(doc, graphNode)
+      const badSettings = settingsProblem(doc, graphNode)
+      const pins = pinsOf(graph, graphNode)
+      const wired = wiredInputs(doc, graphNode.id)
+      // Pins and wired inputs are small objects made afresh each time, so
+      // they're compared by their contents.
+      const sameData =
+        old &&
+        old.data.graphNode === graphNode &&
+        old.data.element?.name === shown?.name &&
+        old.data.element?.className === shown?.className &&
+        old.data.problem === problem &&
+        old.data.settingsProblem === badSettings &&
+        JSON.stringify(old.data.pins) === JSON.stringify(pins) &&
+        JSON.stringify(old.data.wired) === JSON.stringify(wired)
+      return {
+        id: graphNode.id,
+        type: 'graph',
+        position: graphNode.at,
+        data: sameData
+          ? old.data
+          : {
+              graphNode,
+              element: shown,
+              problem,
+              settingsProblem: badSettings,
+              pins,
+              wired,
+            },
+        selected: found?.selected ?? justAdded.has(graphNode.id),
+        dragging: found?.dragging,
+        measured: found?.measured,
+      }
+    },
+  )
+  return [...comments, ...graphNodes]
 }
 
 // For each of a graph node's value inputs that has a wire coming in, what
