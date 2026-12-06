@@ -23,7 +23,9 @@
 
 Building UI in Roblox Studio means typing UDim2 values into a properties panel and pressing Play to see the result. Most web design tools that target Roblox only produce mockup images you then rebuild by hand. Udimo lets you design on a canvas that speaks Roblox (Scale and Offset, AnchorPoint, UICorner, UIListLayout) and exports the actual instances.
 
-![Designing a UI in Udimo](docs/media/demo.gif)
+<p align="center">
+  <img src="docs/media/demo.gif" alt="Designing a UI in Udimo" width="760">
+</p>
 
 ## Features
 
@@ -36,7 +38,9 @@ Building UI in Roblox Studio means typing UDim2 values into a properties panel a
 
 **Make it do things**
 
-![Animating a shop window on the timeline in Udimo](docs/media/timelinedemonstration.gif)
+<p align="center">
+  <img src="docs/media/timelinedemonstration.gif" alt="Animating a shop window on the timeline in Udimo" width="760">
+</p>
 
 - **Logic without scripting:** a node graph that compiles to a readable LocalScript
 - **Hover and press looks:** set them in Properties, preview them on the canvas
@@ -52,17 +56,9 @@ Building UI in Roblox Studio means typing UDim2 values into a properties panel a
 
 ## How it works
 
-```mermaid
-flowchart LR
-  Editor["Editor<br/>canvas · explorer · properties<br/>logic graph · timeline"]
-  Doc["Document<br/>JSON tree of Roblox instances<br/>+ logic + animations"]
-  Out[".rbxmx · Luau · LocalScript"]
-  In[".rbxmx from Studio"]
-  Editor -- edits --> Doc
-  Doc -- renders --> Editor
-  Doc -- exporters --> Out
-  In -- import --> Doc
-```
+<p align="left">
+  <img src="docs/media/architecture.png" alt="Udimo architecture: editor, document, exporters, import" width="720">
+</p>
 
 - The whole design is one **JSON tree that mirrors Roblox instances**. The canvas renders it, the panels edit it, and the exporters write it out.
 - The canvas draws each instance as an absolutely positioned HTML element. Roblox UI maps closely to CSS: UICorner becomes `border-radius`, UIStroke a border, UIListLayout flexbox.
