@@ -19,46 +19,49 @@
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
 </p>
 
-<!-- TODO: record a 10–20 second GIF: insert a Frame → resize → Export → Insert from File in Studio → it appears.
-     Save it as docs/media/demo.gif (keep it under ~5 MB) and uncomment the line below. -->
-<!-- ![Designing a shop menu in Udimo and opening it in Roblox Studio](docs/media/demo.gif) -->
-
 ## Why
 
 Building UI in Roblox Studio means typing UDim2 values into a properties panel and pressing Play to see the result. Most web design tools that target Roblox only produce mockup images you then rebuild by hand. Udimo lets you design on a canvas that speaks Roblox (Scale and Offset, AnchorPoint, UICorner, UIListLayout) and exports the actual instances.
+
+![Designing a UI in Udimo](docs/media/demo.gif)
 
 ## Features
 
 **Design**
 
-- **Studio-style editing.** Explorer tree with right-click insert and drag-to-reparent, a Properties panel with UDim2 fields, undo/redo, copy/paste, snapping and alignment guides, box select, dockable panels and a ⌘K command bar. Drag a corner to round it.
-- **Responsive by design.** Preview on desktop, tablet and phone sizes, and convert pixel Offsets to Scale in one click.
-- **The classes you actually use.** Frame, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame and CanvasGroup, plus UICorner, UIStroke, UIGradient, UIPadding, UIListLayout (with flex), UIGridLayout, UIPageLayout, UIFlexItem, UIScale, UIAspectRatioConstraint, UISizeConstraint and UITextSizeConstraint.
-- **Import from Studio.** Open an existing `.rbxmx` ScreenGui, edit it and export it again. Anything Udimo can't edit yet is listed, not silently dropped.
+- **Studio-style editing:** Explorer, Properties, snapping, undo/redo, ⌘K command bar
+- **Responsive:** desktop, tablet and phone previews, Offset to Scale in one click
+- **The classes you use:** Frame, buttons, text, images, ScrollingFrame, CanvasGroup and 12 modifiers
+- **Import from Studio:** open an `.rbxmx` ScreenGui, edit it, export it again
 
 **Make it do things**
 
-- **Logic without scripting.** A node graph, like Unreal's Blueprints: events (pressed, hovered, text submitted, when the UI starts, when the server says), actions (show, hide, set text or a property, tween, wait, tell the server through a RemoteEvent), branches, comparisons and variables. It compiles to a readable LocalScript, with a live code preview beside the graph.
-- **Hover and press looks.** Give a button a hover and a pressed look in Properties and preview them on the canvas. The export tweens between them.
-- **Keyframe animations.** A timeline under the canvas: a track per property, keyframes with Roblox's easing styles, scrub or play them on the canvas, then play them from the graph. They export as TweenService code.
+![Animating a shop window on the timeline in Udimo](docs/media/timelinedemonstration.gif)
+
+- **Logic without scripting:** a node graph that compiles to a readable LocalScript
+- **Hover and press looks:** set them in Properties, preview them on the canvas
+- **Keyframe animations:** a timeline with Roblox's easing styles, played from the graph
 
 **Export**
 
-- **Real exports.** Download an `.rbxmx` model file, or copy a Luau script that builds the GUI with `Instance.new`. Either way you get a normal ScreenGui in StarterGui, with its logic and animations inside as a LocalScript.
-- **Export checks.** Warnings for common problems before you export, like an image with no asset ID, text that will overflow on phones, or a logic node whose element was deleted.
-- **No account.** Runs entirely in your browser and autosaves locally. Projects can be saved and reopened as `.json` files.
+- **Real exports:** an `.rbxmx` file or a Luau script, logic and animations included
+- **Export checks:** warnings for common problems before you export
+- **No account:** runs in your browser and autosaves locally
+
+[See all features →](docs/FEATURES.md)
 
 ## How it works
 
-```
- Editor (React)            Document (JSON tree)              Exporters
- ┌───────────────┐  edits  ┌───────────────────────┐  reads  ┌────────────────────────┐
- │ Canvas        │ ──────▶ │ elements: className,  │ ──────▶ │ rbxmx.ts → .rbxmx      │
- │ Explorer      │ ◀────── │ name, props, children │         │ luau.ts  → Luau        │
- │ Properties    │ renders │ logic graph           │         │ logic.ts → LocalScript │
- │ Logic graph   │         │ animations            │         │ (inside both exports)  │
- │ Timeline      │         │ (Zustand + Immer)     │         │                        │
- └───────────────┘         └───────────────────────┘         └────────────────────────┘
+```mermaid
+flowchart LR
+  Editor["Editor<br/>canvas · explorer · properties<br/>logic graph · timeline"]
+  Doc["Document<br/>JSON tree of Roblox instances<br/>+ logic + animations"]
+  Out[".rbxmx · Luau · LocalScript"]
+  In[".rbxmx from Studio"]
+  Editor -- edits --> Doc
+  Doc -- renders --> Editor
+  Doc -- exporters --> Out
+  In -- import --> Doc
 ```
 
 - The whole design is one **JSON tree that mirrors Roblox instances**. The canvas renders it, the panels edit it, and the exporters write it out.
@@ -72,7 +75,7 @@ The hard part of this project is producing files Studio reads exactly right: enu
 
 ## Tech stack
 
-|          |                                                   |
+| Part     | Built with                                        |
 | -------- | ------------------------------------------------- |
 | Language | TypeScript                                        |
 | UI       | React 19, Tailwind CSS                            |
