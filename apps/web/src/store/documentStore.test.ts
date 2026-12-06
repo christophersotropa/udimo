@@ -672,4 +672,29 @@ describe('the logic graph', () => {
     expect(s().document.animations).toBeUndefined()
     expect(s().document.logic!.nodes[play].settings?.animation).toBeNull()
   })
+
+  it('sets keyframes at the playhead while the timeline captures', () => {
+    const { s } = setup()
+    const frame = s().addNode(s().document.rootId, 'Frame')
+    const id = s().addAnimation()
+    const position = (ys: number) => ({ xs: 0, xo: 0, ys, yo: 0 })
+    s().updateAnimation(id, {
+      tracks: [
+        { id: 't', element: frame, property: 'Position', keyframes: [] },
+      ],
+    })
+    s().setKeyframeCapture({ animation: id, time: 0.5 })
+    const steps = s().past.length
+    // Position has a track: it's keyed. Rotation hasn't: the design changes.
+    s().updateProps(frame, { Position: position(0.3), Rotation: 10 })
+    expect(s().past).toHaveLength(steps + 1)
+    const [key] = s().document.animations![id].tracks[0].keyframes
+    expect(key).toMatchObject({ time: 0.5, value: position(0.3) })
+    expect(s().document.nodes[frame].props.Position).toBeUndefined()
+    expect(s().document.nodes[frame].props.Rotation).toBe(10)
+    // Not capturing: the design again.
+    s().setKeyframeCapture(null)
+    s().updateProps(frame, { Position: position(0.9) })
+    expect(s().document.nodes[frame].props.Position).toEqual(position(0.9))
+  })
 })

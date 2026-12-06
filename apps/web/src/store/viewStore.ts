@@ -4,7 +4,7 @@ import { DEVICES, type DeviceId, type ScreenSize } from '../model/screen.ts'
 import type { GraphNodeId } from '../model/graph.ts'
 import type { Guide } from '../model/snap.ts'
 import type { LookName } from '../model/states.ts'
-import type { ModifierClass, NodeId } from '../model/types.ts'
+import type { ModifierClass, NodeId, Props } from '../model/types.ts'
 import type { ImportSummary } from '../import/summary.ts'
 import type { SaveStatus } from './autosave.ts'
 import {
@@ -121,6 +121,15 @@ export type ViewState = {
     time: number
     keyframe: { track: string; key: string } | null
   }
+  // While the timeline is open: what its animation does to the canvas at
+  // the playhead (each animated element's properties, by id, from
+  // animationPose in model/animations.ts) and which animation that is.
+  // null when nothing is previewed.
+  animationPreview: {
+    name: string
+    time: number
+    pose: Record<NodeId, Partial<Props>>
+  } | null
   // What the last .rbxmx import did, shown in the Import dialog, or why it
   // failed (error); null when the dialog is closed.
   importReport: (ImportSummary & { error?: string }) | null
@@ -165,6 +174,7 @@ export type ViewState = {
   // TIMELINE_HEIGHT's min and max, its time at 0 or more, and picking
   // another animation lets go of the selected keyframe.
   setTimeline: (changes: Partial<ViewState['timeline']>) => void
+  setAnimationPreview: (preview: ViewState['animationPreview']) => void
   // Kept between CODE_PREVIEW_WIDTH's min and max.
   setCodePreviewWidth: (width: number) => void
   setImportReport: (report: ViewState['importReport']) => void
@@ -228,6 +238,7 @@ export function createViewStore() {
         time: 0,
         keyframe: null,
       },
+      animationPreview: null,
       importReport: null,
 
       // Switching closes the right-click menu, which belongs to the other side.
@@ -263,6 +274,7 @@ export function createViewStore() {
       setSnapping: (snapping) => set({ snapping }),
       setCodePreview: (codePreview) => set({ codePreview }),
       setStatePreview: (statePreview) => set({ statePreview }),
+      setAnimationPreview: (animationPreview) => set({ animationPreview }),
       setTimeline: (changes) => {
         const timeline = { ...get().timeline, ...changes }
         timeline.height = Math.round(

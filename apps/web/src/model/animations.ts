@@ -1,12 +1,16 @@
+import { resolveProps } from './defaults.ts'
+import { ease } from './easing.ts'
 import {
   LOGIC_PROPERTIES,
   type LogicPropertyName,
+  type LogicValue,
   propertyFits,
 } from './logicProperties.ts'
 import type {
   AnimationTrack,
   Keyframe,
   NodeId,
+  Props,
   UiAnimation,
   UiDocument,
 } from './types.ts'
@@ -172,4 +176,122 @@ export function findKeyframe(
   const track = animation.tracks.find((t) => t.id === trackId)
   const keyframe = track?.keyframes.find((k) => k.id === keyframeId)
   return track && keyframe ? { track, keyframe } : null
+}
+
+// ---------- Previewing (the canvas, while the timeline is open) ----------
+
+// `t` of the way from value `a` to value `b` (both the same kind): numbers
+// directly, UDim2s, Vector2s and colours part by part. (A true/false
+// can't be tweened, so it switches at the end.)
+export function blend(a: LogicValue, b: LogicValue, t: number): LogicValue {
+  if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t
+  if (typeof a === 'object' && typeof b === 'object') {
+    const mixed: Record<string, number> = {}
+    for (const [key, from] of Object.entries(a)) {
+      const to = (b as Record<string, number>)[key]
+      mixed[key] = from + (to - from) * t
+    }
+    return mixed as unknown as LogicValue
+  }
+  return t < 1 ? a : b
+}
+
+// A track's value `time` seconds into the animation, setting off from
+// `start` (the property's value when the animation starts). Each keyframe
+// is reached along its own easing from the one before; after the last
+// keyframe the value stays there.
+export function trackValueAt(
+  track: AnimationTrack,
+  time: number,
+  start: LogicValue,
+): LogicValue {
+  const keyframes = [...track.keyframes].sort((a, b) => a.time - b.time)
+  let from = { time: 0, value: start }
+  for (const keyframe of keyframes) {
+    if (time <= keyframe.time) {
+      const span = keyframe.time - from.time
+      const t = span > 0 ? (time - from.time) / span : 1
+      return blend(
+        from.value,
+        keyframe.value,
+        ease(t, keyframe.easingStyle, keyframe.easingDirection),
+      )
+    }
+    from = keyframe
+  }
+  return from.value
+}
+
+// Every animated element's properties `time` seconds in, by element id,
+// for drawing the canvas mid-animation. `round` counts repeats of a
+// looping animation: the first sets off from the design, later rounds
+// from where the last one ended (each track's last keyframe), as the
+// exported script does.
+export function animationPose(
+  doc: UiDocument,
+  animation: UiAnimation,
+  time: number,
+  round = 0,
+): Record<NodeId, Partial<Props>> {
+  const pose: Record<NodeId, Partial<Props>> = {}
+  for (const track of playableTracks(doc, animation)) {
+    const designed = resolveProps(doc.nodes[track.element])[
+      track.property
+    ] as LogicValue
+    const start = round > 0 ? track.keyframes.at(-1)!.value : designed
+    pose[track.element] = {
+      ...pose[track.element],
+      [track.property]: trackValueAt(track, time, start),
+    }
+  }
+  return pose
+}
+
+// The document as the canvas shows it mid-animation: each posed element's
+// props with its animated values on top (see animationPose). Editing tools
+// measure from this, so they work on what you see.
+export function posedDocument(
+  doc: UiDocument,
+  pose: Record<NodeId, Partial<Props>>,
+): UiDocument {
+  const ids = Object.keys(pose).filter((id) => doc.nodes[id])
+  if (ids.length === 0) return doc
+  const nodes = { ...doc.nodes }
+  for (const id of ids) {
+    nodes[id] = { ...nodes[id], props: { ...nodes[id].props, ...pose[id] } }
+  }
+  return { ...doc, nodes }
+}
+
+// The animation with element `element`'s `property` set to `value` at
+// `time`, on its track: the keyframe at that time changes, or a new one
+// is made there (with `newId`, easing like the keyframe before it). null
+// if the animation has no track for that property of that element.
+export function withValueAt(
+  animation: UiAnimation,
+  element: NodeId,
+  property: LogicPropertyName,
+  time: number,
+  value: LogicValue,
+  newId: string,
+): UiAnimation | null {
+  const track = animation.tracks.find(
+    (t) => t.element === element && t.property === property,
+  )
+  if (!track) return null
+  const at = track.keyframes.find((k) => Math.abs(k.time - time) < 1e-6)
+  const before = [...track.keyframes]
+    .sort((a, b) => a.time - b.time)
+    .filter((k) => k.time < time)
+    .at(-1)
+  const keyframe: Keyframe = at
+    ? { ...at, value }
+    : {
+        id: newId,
+        time,
+        value,
+        easingStyle: before?.easingStyle ?? 'Quad',
+        easingDirection: before?.easingDirection ?? 'Out',
+      }
+  return withKeyframe(animation, track.id, keyframe)
 }

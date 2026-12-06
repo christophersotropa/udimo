@@ -144,6 +144,23 @@ export function PlusIcon(props: IconProps) {
   )
 }
 
+// Play (a triangle) and Pause (two bars), filled.
+export function PlayIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 3.5l7.5 4.5L5 12.5z" fill="currentColor" />
+    </Icon>
+  )
+}
+
+export function PauseIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 3.5v9M11 3.5v9" strokeWidth={2.5} />
+    </Icon>
+  )
+}
+
 // Magnifying glasses for zooming out and in.
 export function ZoomOutIcon(props: IconProps) {
   return (

@@ -2,12 +2,15 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  useEffect,
   useRef,
+  useState,
 } from 'react'
 import { createId } from '../../lib/ids.ts'
 import { formatNumber } from '../../lib/numbers.ts'
 import {
   animationLength,
+  animationPose,
   findKeyframe,
   snapTime,
   withKeyframe,
@@ -33,7 +36,7 @@ import { useDocumentStore } from '../../store/documentStore.ts'
 import { TIMELINE_HEIGHT, useViewStore } from '../../store/viewStore.ts'
 import { ClassIcon } from '../panels/ClassIcon.tsx'
 import { NumberField, SelectField, TextField } from '../panels/fields.tsx'
-import { CloseIcon, PlusIcon } from '../panels/icons.tsx'
+import { CloseIcon, PauseIcon, PlayIcon, PlusIcon } from '../panels/icons.tsx'
 import { LogicValueField } from '../panels/LogicValueField.tsx'
 import { StripLine } from '../panels/PanelResizer.tsx'
 import { useStripDrag } from '../panels/useStripDrag.ts'
@@ -64,18 +67,75 @@ const view = useViewStore.getState
 const seconds = (n: number) => `${formatNumber(Math.round(n * 100) / 100)} s`
 
 export function Timeline() {
-  const animations = useDocumentStore((state) => state.document.animations)
+  const doc = useDocumentStore((state) => state.document)
+  const animations = doc.animations
   const timeline = useViewStore((state) => state.timeline)
   const list = Object.values(animations ?? {})
   const animation =
     (timeline.animation && animations?.[timeline.animation]) || list[0] || null
+  const length = animation ? animationLength(animation) : 0
 
-  // Its own keys while you work in it: Delete removes the selected
-  // keyframe (not the selected element), Escape lets go of it. (The
-  // editor's other shortcuts skip anything marked data-own-keys.)
+  // Playing: the playhead moves on in real time. `round` counts a looping
+  // animation's repeats (later rounds set off from where the last ended).
+  const [playing, setPlaying] = useState(false)
+  const [round, setRound] = useState(0)
+  usePlayback(playing, length, animation?.loop ?? false, {
+    onRound: () => setRound((n) => n + 1),
+    onEnd: () => setPlaying(false),
+  })
+  function togglePlay() {
+    if (playing) {
+      setPlaying(false)
+      return
+    }
+    // From the start again if it had played to the end.
+    if (timeline.time >= length) view().setTimeline({ time: 0 })
+    setRound(0)
+    setPlaying(true)
+  }
+
+  // The canvas shows the animation at the playhead (see useShownNode)
+  // while the timeline is open, and goes back to the design when it
+  // closes.
+  useEffect(() => {
+    view().setAnimationPreview(
+      animation
+        ? {
+            name: animation.name,
+            time: timeline.time,
+            pose: animationPose(doc, animation, timeline.time, round),
+          }
+        : null,
+    )
+  }, [doc, animation, timeline.time, round])
+  useEffect(() => () => view().setAnimationPreview(null), [])
+
+  // While paused, changes to animated properties (dragging on the canvas,
+  // typing in Properties) set keyframes at the playhead: that's what the
+  // canvas shows there (see keyframeCapture in the document store). Not
+  // while playing, and not once the timeline closes.
+  const animationId = animation?.id ?? null
+  useEffect(() => {
+    store().setKeyframeCapture(
+      animationId && !playing
+        ? { animation: animationId, time: timeline.time }
+        : null,
+    )
+  }, [animationId, playing, timeline.time])
+  useEffect(() => () => store().setKeyframeCapture(null), [])
+
+  // Its own keys while you work in it: Space plays and pauses, Delete
+  // removes the selected keyframe (not the selected element), Escape lets
+  // go of it. (The editor's other shortcuts skip anything marked
+  // data-own-keys.)
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
     if (target.closest('input, select, textarea')) return
+    if (event.key === ' ' && animation && length > 0) {
+      event.preventDefault()
+      togglePlay()
+      return
+    }
     const selected = timeline.keyframe
     if (!animation || !selected) return
     if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -97,7 +157,13 @@ export function Timeline() {
       style={{ height: timeline.height }}
     >
       <HeightResizer height={timeline.height} />
-      <Header animation={animation} list={list} time={timeline.time} />
+      <Header
+        animation={animation}
+        list={list}
+        time={timeline.time}
+        playing={playing}
+        onTogglePlay={togglePlay}
+      />
       {animation ? (
         <div className="flex min-h-0 flex-1">
           <Tracks animation={animation} />
@@ -167,15 +233,29 @@ function Header({
   animation,
   list,
   time,
+  playing,
+  onTogglePlay,
 }: {
   animation: UiAnimation | null
   list: UiAnimation[]
   time: number
+  playing: boolean
+  onTogglePlay: () => void
 }) {
   const { updateAnimation, deleteAnimation, addAnimation } = store()
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3">
       <h2 className="text-body font-semibold text-ink">Timeline</h2>
+      {animation && (
+        <IconButton
+          label={playing ? 'Pause (Space)' : 'Play on the canvas (Space)'}
+          active={playing}
+          disabled={animationLength(animation) === 0}
+          onClick={onTogglePlay}
+        >
+          {playing ? <PauseIcon /> : <PlayIcon />}
+        </IconButton>
+      )}
       {animation && (
         <>
           {/* Switching only makes sense with more than one. */}
@@ -616,4 +696,44 @@ function InspectorRow({
       <div className="flex min-w-0 items-center gap-1">{children}</div>
     </div>
   )
+}
+
+// While `playing`, moves the playhead on in real time, one screen frame at
+// a time (requestAnimationFrame), from wherever it is. At the end it stops
+// (onEnd), or with `loop` starts the next round (onRound).
+function usePlayback(
+  playing: boolean,
+  length: number,
+  loop: boolean,
+  { onRound, onEnd }: { onRound: () => void; onEnd: () => void },
+) {
+  // The latest callbacks and settings, read by the running loop, so it
+  // needn't restart when they change.
+  const latest = useRef({ length, loop, onRound, onEnd })
+  useEffect(() => {
+    latest.current = { length, loop, onRound, onEnd }
+  })
+  useEffect(() => {
+    if (!playing) return
+    let start = performance.now() - view().timeline.time * 1000
+    let frame = 0
+    const tick = (now: number) => {
+      const { length, loop, onRound, onEnd } = latest.current
+      let time = (now - start) / 1000
+      if (time >= length) {
+        if (!loop || length <= 0) {
+          view().setTimeline({ time: length })
+          onEnd()
+          return
+        }
+        start += length * 1000
+        time -= length
+        onRound()
+      }
+      view().setTimeline({ time })
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing])
 }
