@@ -91,10 +91,24 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
 
 - Sign in, cloud saves with thumbnails and version history, share links
 - **Roblox OAuth is planned** (Dec 2026, owner's note): sign in with a Roblox account. It may change features for the better, to check when it's added: showing images by asset ID (on hold since build 46), uploading previewed pictures to Roblox so they get a real asset ID, and Phase 5's sign-in itself. Anything it needs a secret for runs on the server (see Security).
+- Decided for the fifth sprint (Dec 2026):
+  - **Signing in is optional.** Without an account the editor works as it does today: autosave in this browser, open and save a `.json` file, export. A short notice says what signing in adds. Goal 3 ("no sign-up, straight into the editor") still holds.
+  - **Three ways to sign in: Roblox, GitHub and Google.** Every account gets cloud saves, history and share links. Roblox features (images by asset ID, uploading pictures to Roblox) need a linked Roblox account, so a GitHub or Google account can link one later, and the editor says why a feature is locked.
+  - **Supabase does the accounts, database and file storage.** Roblox is added to it as a custom OpenID Connect provider, so the Roblox client secret sits in Supabase's dashboard, never in this repo. Only Supabase's public "anon" key reaches the browser; Row Level Security rules in the database make sure each person can only read and write their own projects.
+  - **The database's shape is code.** Tables and security rules are SQL files in `supabase/migrations/`, committed like everything else, so the setup can be rebuilt and reviewed.
+  - **A privacy policy ships with sign-in**, and is updated in the same build as any feature that changes what's stored. Deleting your account deletes your projects.
+  - **The dashboard waits.** Until the landing page and dashboard (after Phase 6), cloud projects open from a simple dialog in the editor.
 
 ### Phase 6 — Collaboration
 
 - Live multi-user editing with cursors, comments pinned to elements
+
+### Phase 7 — Landing page and dashboard
+
+- Planned after Phase 6 (Dec 2026, owner's note)
+- A landing page that explains Udimo and goes straight into the editor
+- A dashboard for signed-in users: recently opened projects, and "New project" from a set of examples
+- Guests can still skip both and use the editor without an account; the landing page says what an account adds
 
 ## Tech stack
 
@@ -214,6 +228,7 @@ udimo/
 │     └─ lib/                 # udim2, color, ids, geometry helpers
 ├─ plugin/                    # Roblox Studio plugin (Phase 2)
 ├─ services/ai/               # Python FastAPI service (Phase 3)
+├─ supabase/migrations/       # database tables and security rules as SQL (Phase 5)
 ├─ docs/                      # this plan, decisions, reference .rbxmx files
 └─ package.json               # npm workspaces root
 ```
@@ -342,3 +357,21 @@ Finishes Phase 4 (see its decisions above). Numbering carries on from 66; 65 sta
 | 71  | Timeline editor: a panel under the canvas with a track per property and draggable keyframes; select one to edit its time, value and easing; a playhead (split in two, Dec 2026)                                                                                 | `feat(timeline): animation timeline editor`        |
 | 71b | Timeline preview on the canvas: scrub the playhead to see the UI at that moment, and a Play button (Roblox's easing curves re-created in the browser)                                                                                                           | `feat(timeline): preview animations on the canvas` |
 | 72  | Graph quality of life: copy, paste and duplicate graph nodes, and comment boxes to group them                                                                                                                                                                   | `feat(logic): copy, paste and comments`            |
+
+## Fifth sprint: accounts and cloud storage
+
+Phase 5 (see its decisions above). Numbering carries on from 73. Builds marked "starts with research" write what they find to `docs/` before any code.
+
+| #   | Build                                                                                                                                                                                                                                                                 | Commit                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 73  | Supabase setup, starts with research: how Roblox's OpenID Connect works with Supabase (scopes, no email, redirect URLs for localhost and Vercel previews, any Roblox age or app-review limits). Then the Supabase client, `.env.example`, and a `src/lib/supabase.ts` | `chore: add supabase client and setup notes`      |
+| 74  | Sign in and out: an account button in the top bar with Roblox, GitHub and Google; your avatar and name when signed in; the guest notice saying what signing in adds; first privacy policy page                                                                        | `feat(auth): sign in with roblox, github, google` |
+| 75  | Projects table: `supabase/migrations/` with a `projects` table (owner, name, document, updated time) and Row Level Security; a plain TypeScript `cloud/` module to save, load and list projects, with tests                                                           | `feat(cloud): projects table and client`          |
+| 76  | Cloud saves in the editor: save to the cloud, an Open dialog listing your projects, autosave to the cloud for cloud projects, and a warning if the project changed in another tab                                                                                     | `feat(cloud): save and open cloud projects`       |
+| 77  | Thumbnails: a small picture of the canvas saved with each cloud save (Supabase Storage, private per user), shown in the Open dialog                                                                                                                                   | `feat(cloud): project thumbnails`                 |
+| 78  | Version history: a snapshot on each manual save and every few minutes of autosave; a History panel to preview and restore (restoring adds a new version, it never deletes)                                                                                            | `feat(cloud): version history`                    |
+| 79  | Share links: a read-only link to a project; it opens in the editor with editing off and a "Make a copy" button (guests get a local copy); turn the link off any time                                                                                                  | `feat(cloud): share links`                        |
+| 80  | Link a Roblox account to a GitHub or Google account, and lock Roblox features with a reason when none is linked                                                                                                                                                       | `feat(auth): link a roblox account`               |
+| 81  | Images by asset ID, starts with research (on hold since build 46): show the real picture for an image's asset ID on the canvas, through a small server function if Roblox's API can't be called from the browser                                                      | `feat(canvas): show images by asset id`           |
+| 82  | Upload pictures to Roblox, starts with research: send a previewed picture to Roblox with the signed-in user's permission and put the new asset ID on the element                                                                                                      | `feat(cloud): upload images to roblox`            |
+| 83  | Account settings: see what's stored, download all your projects, delete your account and everything in it; privacy policy brought up to date                                                                                                                          | `feat(auth): account settings and deletion`       |
