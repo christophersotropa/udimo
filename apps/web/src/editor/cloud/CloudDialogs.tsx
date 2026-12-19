@@ -6,15 +6,20 @@ import {
   listProjects,
 } from '../../cloud/projects.ts'
 import { supabase } from '../../lib/supabase.ts'
-import { timeAgo } from '../../lib/timeAgo.ts'
+import {
+  listVersions,
+  type ProjectVersion,
+  VERSION_LABELS,
+} from '../../cloud/versions.ts'
+import { formatWhen, timeAgo } from '../../lib/timeAgo.ts'
 import { cloud, useCloud, useCloudDialogs } from '../../store/cloud.ts'
 import { confirmReplace } from '../panels/confirmReplace.ts'
 import { CloseIcon } from '../panels/icons.tsx'
 import { Button, IconButton } from '../ui/Button.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
 
-// The two cloud dialogs: Open from cloud (your projects), and the choice
-// shown when a project was changed somewhere else. Mounted once, in the
+// The cloud dialogs: Open from cloud (your projects), Version history, and
+// the choice shown when a project was changed somewhere else. Mounted once, in the
 // top bar; which one shows lives in useCloudDialogs (store/cloud.ts).
 export function CloudDialogs() {
   const open = useCloudDialogs((state) => state.open)
@@ -37,6 +42,14 @@ export function CloudDialogs() {
         width="w-[400px]"
       >
         <ConflictChoice onClose={() => show(null)} />
+      </Dialog>
+      <Dialog
+        open={open === 'history'}
+        onClose={() => show(null)}
+        label="Version history"
+        width="w-[600px]"
+      >
+        <History onClose={() => show(null)} />
       </Dialog>
     </>
   )
@@ -153,6 +166,114 @@ function ProjectList({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
       </div>
+    </div>
+  )
+}
+
+// The open project's versions, newest first: pick one to see its picture,
+// then restore it. Restoring keeps your current design in the history too,
+// so it can be undone by restoring that.
+function History({ onClose }: { onClose: () => void }) {
+  const projectId = useCloud((state) => state.link?.projectId)
+  const [versions, setVersions] = useState<ProjectVersion[] | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!supabase || !projectId) return
+    let current = true
+    listVersions(supabase, projectId)
+      .then((list) => {
+        if (!current) return
+        setVersions(list)
+        setChosen(list[0]?.id ?? null)
+      })
+      .catch((thrown) => current && setError(messageOf(thrown)))
+    return () => {
+      current = false
+    }
+  }, [projectId])
+
+  async function restore(id: string) {
+    if (!cloud || busy) return
+    setBusy(true)
+    try {
+      await cloud.restore(id)
+      onClose()
+    } catch (thrown) {
+      setError(messageOf(thrown))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const version = versions?.find((v) => v.id === chosen)
+  return (
+    <div className="flex flex-col">
+      <Header title="Version history" onClose={onClose} />
+      {error && (
+        <p role="alert" className="px-5 pt-3 text-body text-danger">
+          {error}
+        </p>
+      )}
+      {!versions && !error && (
+        <p className="px-5 py-3 text-body text-muted">Loading…</p>
+      )}
+      {versions?.length === 0 && (
+        <p className="px-5 py-3 text-body text-muted">
+          No versions yet. One is added each time you Save to cloud.
+        </p>
+      )}
+      {versions && versions.length > 0 && (
+        <div className="grid grid-cols-[13rem_1fr]">
+          <ul className="max-h-[60vh] overflow-y-auto border-r border-line py-1.5">
+            {versions.map((v) => (
+              <li key={v.id}>
+                <button
+                  type="button"
+                  onClick={() => setChosen(v.id)}
+                  aria-pressed={v.id === chosen}
+                  className={`flex w-full flex-col px-4 py-1.5 text-left focus-visible:outline-none ${
+                    v.id === chosen
+                      ? 'bg-select-soft'
+                      : 'hover:bg-hover focus-visible:bg-hover'
+                  }`}
+                >
+                  <span className="text-body text-ink">
+                    {formatWhen(v.createdAt)}
+                  </span>
+                  <span className="text-note text-muted">
+                    {VERSION_LABELS[v.kind]}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-col gap-3 p-4">
+            {version?.thumbnail ? (
+              <img
+                src={version.thumbnail}
+                alt={`The design at ${formatWhen(version.createdAt)}`}
+                className="aspect-video w-full rounded-sm bg-app object-contain ring-1 ring-line"
+              />
+            ) : (
+              <div className="flex aspect-video w-full items-center justify-center rounded-sm bg-app text-note text-muted ring-1 ring-line">
+                No picture
+              </div>
+            )}
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                disabled={!version || busy}
+                onClick={() => version && void restore(version.id)}
+              >
+                Restore this version
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

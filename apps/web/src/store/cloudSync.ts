@@ -5,6 +5,7 @@ import {
   type CloudProjectSummary,
   type SaveResult,
 } from '../cloud/projects.ts'
+import type { VersionKind } from '../cloud/versions.ts'
 import type { UiDocument } from '../model/types.ts'
 import type { DocumentStore } from './documentStore.ts'
 
@@ -54,6 +55,14 @@ export interface CloudApi {
     thumbnail?: string,
   ) => Promise<SaveResult>
   load: (id: string) => Promise<CloudProject>
+  /** Version history (src/cloud/versions.ts). */
+  addVersion: (
+    projectId: string,
+    document: UiDocument,
+    kind: VersionKind,
+    thumbnail?: string,
+  ) => Promise<void>
+  loadVersion: (id: string) => Promise<UiDocument>
 }
 
 export interface CloudSyncOptions {
@@ -72,6 +81,8 @@ export interface CloudSyncOptions {
   thumbnail?: () => Promise<string | null>
   /** How often autosave also updates the picture. */
   thumbnailEveryMs?: number
+  /** How often autosave also adds a version to the history. */
+  versionEveryMs?: number
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
@@ -81,6 +92,9 @@ const CLOUD_SAVE_DELAY_MS = 2000
 // Taking a picture copies the whole canvas, which takes a moment, so
 // autosave only does it once a minute. Save to cloud always does.
 const THUMBNAIL_EVERY_MS = 60_000
+// Autosave adds a version at most every ten minutes; Save to cloud always
+// adds one. The database keeps the newest 50 of each project.
+const VERSION_EVERY_MS = 10 * 60_000
 
 export type CloudSync = ReturnType<typeof createCloudSync>
 
@@ -92,6 +106,7 @@ export function createCloudSync({
   delayMs = CLOUD_SAVE_DELAY_MS,
   thumbnail,
   thumbnailEveryMs = THUMBNAIL_EVERY_MS,
+  versionEveryMs = VERSION_EVERY_MS,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -106,6 +121,27 @@ export function createCloudSync({
   // When the open project's picture was last updated; null means not since
   // it was opened, so the next save updates it.
   let pictureAt: number | null = null
+  // When autosave last added a version; null: not since it was opened.
+  let versionAt: number | null = null
+
+  const versionDue = () =>
+    versionAt === null || Date.now() - versionAt >= versionEveryMs
+
+  // Adds a version to the history. A failure is only logged: the project
+  // itself is saved, and the next version will be along soon.
+  async function addVersion(
+    projectId: string,
+    document: UiDocument,
+    kind: VersionKind,
+    thumbnail?: string,
+  ) {
+    try {
+      await api.addVersion(projectId, document, kind, thumbnail)
+      versionAt = Date.now()
+    } catch (error) {
+      console.warn('Udimo: couldn’t add a version to the history.', error)
+    }
+  }
 
   // A new picture, or undefined to keep the saved one: when it isn't due
   // (unless `force`), or can't be taken. Never stops a save.
@@ -142,7 +178,12 @@ export function createCloudSync({
     timer = setTimeout(() => void save(), delayMs)
   }
 
-  async function save(forcePicture = false): Promise<void> {
+  // Saves the open design to its project. `version` adds a version of that
+  // kind to the history; without it, autosave adds one when it's due.
+  async function save({
+    forcePicture = false,
+    version,
+  }: { forcePicture?: boolean; version?: VersionKind } = {}): Promise<void> {
     timer = undefined
     const link = active()
     if (!link) return
@@ -155,11 +196,14 @@ export function createCloudSync({
     const document = documents.getState().document
     state.setState({ status: 'saving', error: null })
     try {
+      const kind = version ?? (versionDue() ? 'auto' : undefined)
+      // Every version gets a picture, for the History dialog.
+      const taken = await picture(forcePicture || kind !== undefined)
       const result = await api.save(
         link.projectId,
         document,
         link.updatedAt,
-        await picture(forcePicture),
+        taken,
       )
       // Opened another project (or a new design) while this was saving?
       // Then this answer is about a design that's no longer open.
@@ -168,6 +212,7 @@ export function createCloudSync({
         state.setState({ status: 'conflict' })
         return
       }
+      if (kind) await addVersion(link.projectId, document, kind, taken)
       const changedSince = documents.getState().document !== document
       setLink({
         ...link,
@@ -185,8 +230,8 @@ export function createCloudSync({
   }
 
   // After every edit: mark the link as having unsaved changes, and (when
-  // syncing) save after a pause. Selection changes don't touch the document, so they're
-  // skipped, like local autosave.
+  // syncing) save after a pause. Selection changes don't touch the
+  // document, so they're skipped, like local autosave.
   const unsubscribe = documents.subscribe((now, before) => {
     if (now.document === before.document) return
     // Marked even while signed out, so signing back in saves it (resume).
@@ -204,14 +249,16 @@ export function createCloudSync({
     if (link && link.ownerId === user) {
       if (get().status === 'conflict') return // choose first
       clearTimeout(timer)
-      return save(true)
+      return save({ forcePicture: true, version: 'manual' })
     }
     if (creating) return // a second click while the first is on its way
     creating = true
     const document = documents.getState().document
     state.setState({ status: 'saving', error: null })
     try {
-      const project = await api.create(document, await picture(true))
+      const taken = await picture(true)
+      const project = await api.create(document, taken)
+      await addVersion(project.id, document, 'manual', taken) // the first
       setLink({
         projectId: project.id,
         ownerId: user,
@@ -266,8 +313,40 @@ export function createCloudSync({
     timer = undefined
     again = false
     pictureAt = null
+    versionAt = null
     setLink(null)
     state.setState({ status: 'idle', error: null })
+  }
+
+  /**
+   * Restores a version from the history. Nothing is lost: your current
+   * design is added to the history first ("before-restore"), then the old
+   * version becomes the design and is saved as a new version ("restored").
+   */
+  async function restore(versionId: string): Promise<void> {
+    const link = active()
+    if (!link) return
+    if (saving || creating) {
+      throw new CloudError('Still saving. Try again in a moment.')
+    }
+    clearTimeout(timer)
+    state.setState({ status: 'saving', error: null })
+    try {
+      const old = await api.loadVersion(versionId)
+      // If this fails, nothing has changed yet: the restore stops here.
+      await api.addVersion(
+        link.projectId,
+        documents.getState().document,
+        'before-restore',
+        await picture(true),
+      )
+      documents.getState().loadDocument(old) // marks it as unsaved...
+      clearTimeout(timer) // ...but it's saved just below, not after a pause
+    } catch (error) {
+      state.setState({ status: 'failed', error: messageOf(error) })
+      throw error
+    }
+    await save({ forcePicture: true, version: 'restored' })
   }
 
   /**
@@ -291,6 +370,7 @@ export function createCloudSync({
     open,
     openNewer,
     keepMineAsNew,
+    restore,
     unlink,
     resume,
     stop,

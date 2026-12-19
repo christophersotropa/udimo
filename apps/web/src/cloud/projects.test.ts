@@ -1,7 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
 import { describe, expect, it } from 'vitest'
 import { createEmptyDocument } from '../model/document.ts'
 import type { UiDocument } from '../model/types.ts'
+import { fakeServer } from './fakeServer.ts'
 import {
   CloudError,
   createProject,
@@ -13,36 +13,6 @@ import {
   saveProject,
   toStored,
 } from './projects.ts'
-
-// The real Supabase client, but its web requests go to `fetch` below instead
-// of the internet. Each test says what the "server" answers, then checks the
-// request Udimo sent: which table, which filters, what data.
-function fakeServer(reply: { status?: number; body: unknown }) {
-  const requests: { method: string; url: URL; body: unknown }[] = []
-  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({
-      method: init?.method ?? 'GET',
-      url: new URL(String(input)),
-      body: init?.body ? JSON.parse(String(init.body)) : undefined,
-    })
-    return new Response(
-      reply.status === 204 ? null : JSON.stringify(reply.body),
-      {
-        status: reply.status ?? 200,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    )
-  }
-  const client = createClient(
-    'https://test.supabase.co',
-    'sb_publishable_test',
-    {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: { fetch },
-    },
-  )
-  return { client, requests }
-}
 
 function documentNamed(name: string): UiDocument {
   const document = createEmptyDocument()
