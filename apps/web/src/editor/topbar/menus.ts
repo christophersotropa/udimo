@@ -2,6 +2,9 @@ import { createPetInventoryDocument } from '../../app/petInventory.ts'
 import { createSampleDocument } from '../../app/sampleDocument.ts'
 import { createEmptyDocument } from '../../model/document.ts'
 import { DEVICES, type DeviceId } from '../../model/screen.ts'
+import { accountsAvailable } from '../../lib/supabase.ts'
+import { useAuthStore } from '../../store/authStore.ts'
+import { cloud, useCloudDialogs } from '../../store/cloud.ts'
 import { useViewStore } from '../../store/viewStore.ts'
 import { actions, can, selectionHidden, selectionLocked } from '../actions.ts'
 import {
@@ -33,6 +36,25 @@ export const labelOf = (entry: MenuEntry): string =>
 
 const view = () => useViewStore.getState()
 
+// Cloud saves, for signed-in users. Left out entirely when this copy of
+// Udimo has no Supabase project (a fork, say).
+const signedIn = () => useAuthStore.getState().status === 'signedIn'
+const CLOUD_ENTRIES: (MenuEntry | 'separator')[] = accountsAvailable
+  ? [
+      'separator',
+      {
+        label: 'Save to cloud',
+        run: () => void cloud?.saveNow(),
+        enabled: signedIn,
+      },
+      {
+        label: 'Open from cloud…',
+        run: () => useCloudDialogs.getState().show('projects'),
+        enabled: signedIn,
+      },
+    ]
+  : []
+
 // Inserting isn't here: the Insert menu and the command field both list
 // the insert catalog (model/catalog.ts) themselves, modifiers included.
 export const MENUS: Menu[] = [
@@ -54,6 +76,7 @@ export const MENUS: Menu[] = [
       'separator',
       { label: 'Open project…', shortcut: '⌘O', run: pickProjectFile },
       { label: 'Save project', shortcut: '⌘S', run: saveProject },
+      ...CLOUD_ENTRIES,
       'separator',
       // From Roblox Studio: right-click a ScreenGui, Save to File… (.rbxmx).
       { label: 'Import .rbxmx from Studio…', run: pickRbxmxFile },
