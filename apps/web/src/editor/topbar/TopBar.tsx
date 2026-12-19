@@ -6,13 +6,14 @@ import { ImportReportDialog } from '../import/ImportReportDialog.tsx'
 import { CursorIcon, HandIcon } from '../panels/icons.tsx'
 import { Button, IconButton } from '../ui/Button.tsx'
 import { SegmentedControl } from '../ui/SegmentedControl.tsx'
+import { AccountMenu } from './AccountMenu.tsx'
 import { AppMenu } from './AppMenu.tsx'
 import { CommandBar } from './CommandBar.tsx'
 
 // The bar across the top, in three parts: the Udimo menu (File, Edit,
 // View, Insert, Arrange), the design's name and the Design / Logic switch
 // on the left; the command field in the middle; the tools, device (on the
-// Design side) and Export on the right.
+// Design side), your account and Export on the right.
 // The middle column is "auto" between two equal "1fr" columns, which keeps
 // the command field centered whatever the sides hold.
 export function TopBar() {
@@ -38,6 +39,7 @@ export function TopBar() {
             <DeviceTabs />
           </>
         )}
+        <AccountMenu />
         <Button variant="primary" onClick={() => setExportOpen(true)}>
           Export
         </Button>

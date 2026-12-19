@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg?v=blue" />
+    <title>Privacy policy · Udimo</title>
+    <!-- A plain page on purpose: it loads nothing from other sites. Kept up
+         to date in the same build as any feature that changes what Udimo
+         stores (PLAN.md, Phase 5). -->
+    <style>
+      :root {
+        color-scheme: dark;
+        --app: #121212;
+        --ink: #e4e4e4;
+        --muted: #9a9a9a;
+        --line: #2a2a2a;
+        --accent: #8fa9ef;
+      }
+      body {
+        margin: 0;
+        background: var(--app);
+        color: var(--ink);
+        font:
+          16px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      main {
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 3rem 1.25rem 5rem;
+      }
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.2;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin: 2.25rem 0 0.5rem;
+      }
+      p,
+      li {
+        color: var(--ink);
+      }
+      .updated,
+      .note {
+        color: var(--muted);
+      }
+      ul {
+        padding-left: 1.25rem;
+      }
+      li + li {
+        margin-top: 0.35rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 1.25rem;
+        margin-bottom: 1.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Privacy policy</h1>
+        <p class="updated">Last updated 19 December 2026</p>
+      </header>
+
+      <p>
+        Udimo is a free, open-source editor for building Roblox user interfaces
+        in your browser. This page explains what Udimo stores about you, where,
+        and why. It's updated whenever a new feature changes that, and the date
+        above changes with it.
+      </p>
+
+      <h2>Using Udimo without an account</h2>
+      <p>
+        You don't need an account. Without one, your project is saved only in
+        your own browser (its local storage), and files you open, save or export
+        stay on your computer. None of it is sent to Udimo.
+      </p>
+
+      <h2>When you sign in</h2>
+      <p>
+        You can sign in with Roblox, GitHub or Google. Udimo never sees your
+        password: you sign in on that service's own page, and it tells Udimo who
+        you are. Udimo then keeps:
+      </p>
+      <ul>
+        <li>
+          your account ID on that service, your display name and username, and a
+          link to your profile picture;
+        </li>
+        <li>
+          your email address, if the service provides one (GitHub and Google do;
+          Roblox doesn't);
+        </li>
+        <li>
+          when you signed in, and technical details of the sign-in (such as your
+          IP address), which the sign-in service records to keep accounts
+          secure.
+        </li>
+      </ul>
+      <p>
+        From Roblox, Udimo only asks for your basic profile. It can't see your
+        Roblox password, your items or your Robux, and can't act on your behalf.
+        You can remove Udimo's access at any time in your Roblox, GitHub or
+        Google account settings.
+      </p>
+      <p>
+        A sign-in token is kept in your browser so you stay signed in. Signing
+        out removes it.
+      </p>
+
+      <h2>Your projects</h2>
+      <p>
+        For now, projects are still saved only in your browser, even when you
+        are signed in. Saving projects to your account will come in a later
+        update, and this policy will say what's stored before it does.
+      </p>
+
+      <h2>Who handles the data</h2>
+      <ul>
+        <li>
+          <strong>Supabase</strong> runs Udimo's accounts and database. Account
+          details above are stored there.
+        </li>
+        <li>
+          <strong>Vercel</strong> hosts the website. Like any web host, it may
+          briefly log requests (such as IP address and browser type) to keep the
+          site running and secure.
+        </li>
+        <li>
+          <strong>Roblox, GitHub and Google</strong> handle the sign-in itself,
+          under their own privacy policies.
+        </li>
+      </ul>
+      <p>
+        Udimo has no ads and no analytics or tracking, and never sells or shares
+        your information for marketing.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        Roblox only lets people aged 13 and over sign in to other apps with
+        their Roblox account. Accounts on Udimo are meant for people aged 13 and
+        over; anyone can use the editor without an account. If we learn that an
+        account belongs to a child under 13, we'll delete it.
+      </p>
+
+      <h2>Deleting your data</h2>
+      <p>
+        You can sign out at any time. A way to delete your account and
+        everything stored with it from inside Udimo is on the way. Until then,
+        ask for deletion by opening an issue on
+        <a href="https://github.com/christophersotropa/udimo/issues"
+          >Udimo's GitHub page</a
+        >
+        (please don't post personal details there), and it will be arranged
+        privately.
+      </p>
+
+      <h2>Changes</h2>
+      <p>
+        When Udimo starts storing something new, this page is updated first, and
+        the date at the top changes. Udimo's code is public, so you can also see
+        exactly what it does.
+      </p>
+
+      <p class="note"><a href="/">Back to Udimo</a></p>
+    </main>
+  </body>
+</html>

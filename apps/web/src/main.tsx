@@ -51,6 +51,7 @@ import {
   loadAutosave,
   startAutosave,
 } from './store/autosave.ts'
+import { startAuth } from './store/authStore.ts'
 import { useDocumentStore } from './store/documentStore.ts'
 import { loadPanelLayout, savePanelLayout } from './store/panelLayout.ts'
 import { useViewStore } from './store/viewStore.ts'
@@ -84,6 +85,9 @@ if (storage) {
     if (state.panels !== before.panels) savePanelLayout(storage, state.panels)
   })
 }
+
+// Accounts are optional: this does nothing when there's no Supabase project.
+startAuth()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
