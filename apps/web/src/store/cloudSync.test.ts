@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloudError, type SaveResult } from '../cloud/projects.ts'
 import { createEmptyDocument } from '../model/document.ts'
+import type { VersionKind } from '../cloud/versions.ts'
 import type { UiDocument } from '../model/types.ts'
 import { CLOUD_LINK_KEY, type CloudLink, createCloudSync } from './cloudSync.ts'
 import { createDocumentStore } from './documentStore.ts'
@@ -26,6 +27,15 @@ function fakeApi() {
         project: { id, name: 'A', updatedAt: nextTime() },
       }),
     ),
+    addVersion: vi.fn(
+      async (
+        _projectId: string,
+        _document: UiDocument,
+        _kind: VersionKind,
+        _thumbnail?: string,
+      ) => {},
+    ),
+    loadVersion: vi.fn(async (_id: string) => named('Old version')),
     load: vi.fn(async (id: string) => ({
       id,
       name: 'Loaded',
@@ -64,6 +74,7 @@ function setup({
   user = 'me' as string | null,
   link = null as CloudLink | null,
   thumbnail = undefined as (() => Promise<string | null>) | undefined,
+  versionEveryMs = 10 * 60_000,
 } = {}) {
   const documents = createDocumentStore()
   documents.getState().loadDocument(named('Start'))
@@ -79,6 +90,7 @@ function setup({
     delayMs: 100,
     thumbnail,
     thumbnailEveryMs: 60_000,
+    versionEveryMs,
   })
   const edit = (name = 'Edited') =>
     documents.getState().renameNode(documents.getState().document.rootId, name)
@@ -359,5 +371,76 @@ describe('thumbnails', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(api.save).toHaveBeenCalledTimes(1)
     expect(sync.state.getState().status).toBe('saved')
+  })
+})
+
+describe('version history', () => {
+  const rootName = (documents: ReturnType<typeof setup>['documents']) => {
+    const doc = documents.getState().document
+    return doc.nodes[doc.rootId].name
+  }
+
+  it('adds a version with Save to cloud, the first one included', async () => {
+    const { sync, api } = setup()
+    await sync.saveNow() // a new project
+    await sync.saveNow() // saved again
+    expect(api.addVersion.mock.calls.map((call) => call[2])).toEqual([
+      'manual',
+      'manual',
+    ])
+    expect(api.addVersion.mock.calls[0][0]).toBe('p1')
+  })
+
+  it('autosave adds one at first, then at most every ten minutes', async () => {
+    const { api, edit } = setup({ link: LINK })
+    edit('One')
+    await vi.advanceTimersByTimeAsync(100)
+    edit('Two')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.addVersion).toHaveBeenCalledTimes(1)
+    expect(api.addVersion.mock.calls[0][2]).toBe('auto')
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    edit('Three')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.addVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('still saves the project when adding a version fails', async () => {
+    const api = fakeApi()
+    api.addVersion.mockRejectedValueOnce(new Error('offline'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { sync, edit } = setup({ api, link: LINK })
+    edit()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(sync.state.getState().status).toBe('saved')
+  })
+
+  it('restores by keeping the current design first, then saving the old one', async () => {
+    const { sync, api, edit, documents } = setup({ link: LINK })
+    edit('Current')
+    await vi.advanceTimersByTimeAsync(100)
+    api.addVersion.mockClear()
+
+    await sync.restore('v1')
+    expect(api.loadVersion).toHaveBeenCalledWith('v1')
+    const [before, restored] = api.addVersion.mock.calls
+    expect(before[2]).toBe('before-restore')
+    expect(before[1].nodes[before[1].rootId].name).toBe('Current')
+    expect(restored[2]).toBe('restored')
+    expect(rootName(documents)).toBe('Old version')
+    // The project itself now holds the old version.
+    const lastSave = api.save.mock.calls.at(-1)!
+    expect(lastSave[1].nodes[lastSave[1].rootId].name).toBe('Old version')
+    expect(sync.state.getState().status).toBe('saved')
+  })
+
+  it("doesn't touch the design if the current one can't be kept first", async () => {
+    const api = fakeApi()
+    api.addVersion.mockRejectedValueOnce(new CloudError('offline'))
+    const { sync, edit, documents } = setup({ api, link: LINK })
+    edit('Current')
+    await expect(sync.restore('v1')).rejects.toThrow('offline')
+    expect(rootName(documents)).toBe('Current')
   })
 })

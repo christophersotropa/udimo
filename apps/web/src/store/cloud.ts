@@ -2,6 +2,7 @@ import { create, useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { createProject, loadProject, saveProject } from '../cloud/projects.ts'
 import { captureThumbnail } from '../editor/canvas/thumbnail.ts'
+import { addVersion, loadVersion } from '../cloud/versions.ts'
 import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
 import { getBrowserStorage } from './autosave.ts'
@@ -22,6 +23,9 @@ export const cloud = client
         save: (id, document, expected, thumbnail) =>
           saveProject(client, id, document, expected, thumbnail),
         load: (id) => loadProject(client, id),
+        addVersion: (projectId, document, kind, thumbnail) =>
+          addVersion(client, projectId, document, kind, thumbnail),
+        loadVersion: (id) => loadVersion(client, id),
       },
       userId: () => useAuthStore.getState().account?.id ?? null,
       storage: getBrowserStorage(),
@@ -53,12 +57,13 @@ export function cloudSyncing(state: CloudState): boolean {
   return !!state.link && !!user && state.link.ownerId === user
 }
 
-// Which cloud dialog is showing: the project list (Open from cloud), or
-// the conflict choice once it's been closed and reopened from the status
+// Which cloud dialog is showing: the project list (Open from cloud), the
+// version history, or the conflict choice once it's been closed and reopened from the status
 // bar. The conflict dialog also opens by itself when a conflict happens.
+export type CloudDialog = 'projects' | 'conflict' | 'history'
 interface CloudDialogs {
-  open: 'projects' | 'conflict' | null
-  show: (dialog: 'projects' | 'conflict' | null) => void
+  open: CloudDialog | null
+  show: (dialog: CloudDialog | null) => void
 }
 export const useCloudDialogs = create<CloudDialogs>()((set) => ({
   open: null,

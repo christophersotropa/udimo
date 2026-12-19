@@ -4,7 +4,7 @@ import { createEmptyDocument } from '../../model/document.ts'
 import { DEVICES, type DeviceId } from '../../model/screen.ts'
 import { accountsAvailable } from '../../lib/supabase.ts'
 import { useAuthStore } from '../../store/authStore.ts'
-import { cloud, useCloudDialogs } from '../../store/cloud.ts'
+import { cloud, cloudSyncing, useCloudDialogs } from '../../store/cloud.ts'
 import { useViewStore } from '../../store/viewStore.ts'
 import { actions, can, selectionHidden, selectionLocked } from '../actions.ts'
 import {
@@ -51,6 +51,12 @@ const CLOUD_ENTRIES: (MenuEntry | 'separator')[] = accountsAvailable
         label: 'Open from cloud…',
         run: () => useCloudDialogs.getState().show('projects'),
         enabled: signedIn,
+      },
+      {
+        label: 'Version history…',
+        run: () => useCloudDialogs.getState().show('history'),
+        // Only for a cloud project of yours that's open now.
+        enabled: () => !!cloud && cloudSyncing(cloud.state.getState()),
       },
     ]
   : []
