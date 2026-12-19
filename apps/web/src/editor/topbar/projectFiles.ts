@@ -7,6 +7,7 @@ import {
 import { summarize } from '../../import/summary.ts'
 import { importRbxmx, RbxmxError } from '../../import/toDocument.ts'
 import type { UiDocument } from '../../model/types.ts'
+import { cloud } from '../../store/cloud.ts'
 import { pasteFragment } from '../../store/commands.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { useViewStore } from '../../store/viewStore.ts'
@@ -43,7 +44,7 @@ export async function openProjectFile(file: File) {
     // Check the file before asking, so you're never asked about a file
     // that then fails to open.
     const doc = parseProject(await file.text())
-    if (confirmReplace()) useDocumentStore.getState().loadDocument(doc)
+    if (confirmReplace()) replaceDocument(doc)
   } catch (error) {
     const reason =
       error instanceof ProjectFileError
@@ -53,9 +54,17 @@ export async function openProjectFile(file: File) {
   }
 }
 
+// Every way of swapping in a different design goes through here. The new
+// design isn't the cloud project that was open, so cloud saving stops (the
+// cloud copy stays as it was) until you choose Save to cloud.
+function replaceDocument(doc: UiDocument) {
+  cloud?.unlink()
+  useDocumentStore.getState().loadDocument(doc)
+}
+
 // Replaces the document with a fresh one (asking first).
 export function startFrom(make: () => UiDocument) {
-  if (confirmReplace()) useDocumentStore.getState().loadDocument(make())
+  if (confirmReplace()) replaceDocument(make())
 }
 
 // Asks for a project file to open, with the browser's file picker. The
@@ -117,7 +126,7 @@ export async function importRbxmxFile(file: File) {
     pasteFragment(useDocumentStore, fragment)
   } else {
     if (!confirmReplace()) return
-    useDocumentStore.getState().loadDocument(result.document)
+    replaceDocument(result.document)
   }
 
   const summary = summarize(result, addedNames)

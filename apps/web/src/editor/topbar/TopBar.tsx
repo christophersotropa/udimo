@@ -1,6 +1,7 @@
 import { DEVICES, type DeviceId } from '../../model/screen.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { type EditorMode, useViewStore } from '../../store/viewStore.ts'
+import { CloudDialogs } from '../cloud/CloudDialogs.tsx'
 import { ExportDialog } from '../export/ExportDialog.tsx'
 import { ImportReportDialog } from '../import/ImportReportDialog.tsx'
 import { CursorIcon, HandIcon } from '../panels/icons.tsx'
@@ -47,6 +48,7 @@ export function TopBar() {
 
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
       <ImportReportDialog />
+      <CloudDialogs />
     </header>
   )
 }

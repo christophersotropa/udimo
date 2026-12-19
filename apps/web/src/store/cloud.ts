@@ -1,0 +1,69 @@
+import { create, useStore } from 'zustand'
+import { createStore } from 'zustand/vanilla'
+import { createProject, loadProject, saveProject } from '../cloud/projects.ts'
+import { supabase } from '../lib/supabase.ts'
+import { useAuthStore } from './authStore.ts'
+import { getBrowserStorage } from './autosave.ts'
+import { type CloudState, createCloudSync } from './cloudSync.ts'
+import { useDocumentStore } from './documentStore.ts'
+
+// The editor's one cloud sync (store/cloudSync.ts), wired to the real
+// database, the signed-in user and this browser's storage. null when this
+// copy of Udimo has no Supabase project: then there are no cloud features.
+const client = supabase
+
+export const cloud = client
+  ? createCloudSync({
+      documents: useDocumentStore,
+      api: {
+        create: (document) => createProject(client, document),
+        save: (id, document, expected) =>
+          saveProject(client, id, document, expected),
+        load: (id) => loadProject(client, id),
+      },
+      userId: () => useAuthStore.getState().account?.id ?? null,
+      storage: getBrowserStorage(),
+    })
+  : null
+
+// Signing in (or the page opening signed in) picks up any cloud changes
+// left unsaved.
+useAuthStore.subscribe((now, before) => {
+  if (now.account?.id && now.account.id !== before.account?.id) {
+    cloud?.resume()
+  }
+})
+
+// For components: the cloud state, or an empty one without Supabase.
+const noCloud = createStore<CloudState>()(() => ({
+  link: null,
+  status: 'idle',
+  error: null,
+}))
+export function useCloud<T>(selector: (state: CloudState) => T): T {
+  return useStore(cloud?.state ?? noCloud, selector)
+}
+
+/** Whether the open design is a cloud project being synced right now. */
+export function cloudSyncing(state: CloudState): boolean {
+  const user = useAuthStore.getState().account?.id
+  return !!state.link && !!user && state.link.ownerId === user
+}
+
+// Which cloud dialog is showing: the project list (Open from cloud), or
+// the conflict choice once it's been closed and reopened from the status
+// bar. The conflict dialog also opens by itself when a conflict happens.
+interface CloudDialogs {
+  open: 'projects' | 'conflict' | null
+  show: (dialog: 'projects' | 'conflict' | null) => void
+}
+export const useCloudDialogs = create<CloudDialogs>()((set) => ({
+  open: null,
+  show: (open) => set({ open }),
+}))
+
+cloud?.state.subscribe((now, before) => {
+  if (now.status === 'conflict' && before.status !== 'conflict') {
+    useCloudDialogs.getState().show('conflict')
+  }
+})

@@ -1,6 +1,9 @@
+import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { posedDocument } from '../model/animations.ts'
 import { visualBox } from '../model/layout.ts'
+import { useAuthStore } from '../store/authStore.ts'
+import { cloud, useCloud, useCloudDialogs } from '../store/cloud.ts'
 import { useDocumentStore } from '../store/documentStore.ts'
 import { currentView, screenOf, useViewStore } from '../store/viewStore.ts'
 
@@ -118,10 +121,55 @@ export function StatusBar() {
             <Divider />
           </>
         )}
-        <span className={note.warn ? 'text-warn' : undefined}>{note.text}</span>
+        <CloudNote
+          fallback={
+            <span className={note.warn ? 'text-warn' : undefined}>
+              {note.text}
+            </span>
+          }
+        />
       </div>
     </footer>
   )
+}
+
+// For a cloud project whose owner is signed in, where the work is saved
+// is the cloud: say how that's going. Otherwise, local autosave's note
+// (`fallback`). A failed save retries on click; a conflict reopens the
+// choice. Local autosave carries on underneath either way.
+function CloudNote({ fallback }: { fallback: ReactNode }) {
+  const userId = useAuthStore((state) => state.account?.id)
+  const link = useCloud((state) => state.link)
+  const status = useCloud((state) => state.status)
+  const error = useCloud((state) => state.error)
+  if (!link || !userId || link.ownerId !== userId) return fallback
+
+  if (status === 'failed') {
+    return (
+      <button
+        type="button"
+        onClick={() => void cloud?.saveNow()}
+        title={`${error ?? ''} Click to try again.`.trim()}
+        className="text-warn hover:underline"
+      >
+        Not saved to cloud
+      </button>
+    )
+  }
+  if (status === 'conflict') {
+    return (
+      <button
+        type="button"
+        onClick={() => useCloudDialogs.getState().show('conflict')}
+        title="This project was saved from somewhere else. Click to choose."
+        className="text-warn hover:underline"
+      >
+        Changed elsewhere
+      </button>
+    )
+  }
+  const saving = status === 'saving' || (status === 'idle' && link.dirty)
+  return <span>{saving ? 'Saving to cloud…' : 'Saved to cloud'}</span>
 }
 
 function Divider() {
