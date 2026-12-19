@@ -7,6 +7,12 @@ import {
 } from '../../cloud/projects.ts'
 import { supabase } from '../../lib/supabase.ts'
 import {
+  disableShare,
+  enableShare,
+  getShareToken,
+  shareUrl,
+} from '../../cloud/sharing.ts'
+import {
   listVersions,
   type ProjectVersion,
   VERSION_LABELS,
@@ -18,8 +24,8 @@ import { CloseIcon } from '../panels/icons.tsx'
 import { Button, IconButton } from '../ui/Button.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
 
-// The cloud dialogs: Open from cloud (your projects), Version history, and
-// the choice shown when a project was changed somewhere else. Mounted once, in the
+// The cloud dialogs: Open from cloud (your projects), Version history,
+// Share, and the choice shown when a project was changed somewhere else. Mounted once, in the
 // top bar; which one shows lives in useCloudDialogs (store/cloud.ts).
 export function CloudDialogs() {
   const open = useCloudDialogs((state) => state.open)
@@ -50,6 +56,14 @@ export function CloudDialogs() {
         width="w-[600px]"
       >
         <History onClose={() => show(null)} />
+      </Dialog>
+      <Dialog
+        open={open === 'share'}
+        onClose={() => show(null)}
+        label="Share"
+        width="w-[460px]"
+      >
+        <Share onClose={() => show(null)} />
       </Dialog>
     </>
   )
@@ -274,6 +288,109 @@ function History({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// A read-only link to the open project: make it, copy it, turn it off.
+function Share({ onClose }: { onClose: () => void }) {
+  const projectId = useCloud((state) => state.link?.projectId)
+  // undefined while checking; null when the project isn't shared.
+  const [token, setToken] = useState<string | null | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!supabase || !projectId) return
+    let current = true
+    getShareToken(supabase, projectId)
+      .then((found) => current && setToken(found))
+      .catch((thrown) => current && setError(messageOf(thrown)))
+    return () => {
+      current = false
+    }
+  }, [projectId])
+
+  async function run(action: () => Promise<string | null>) {
+    setBusy(true)
+    setError(null)
+    try {
+      setToken(await action())
+      setCopied(false)
+    } catch (thrown) {
+      setError(messageOf(thrown))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const link = token ? shareUrl(token, window.location) : null
+  async function copy() {
+    if (!link) return
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopied(true)
+    } catch {
+      setError('Couldn’t copy. Select the link and copy it yourself.')
+    }
+  }
+
+  return (
+    <div className="flex flex-col">
+      <Header title="Share" onClose={onClose} />
+      <div className="flex flex-col gap-3 px-5 py-4">
+        <p className="text-body text-muted">
+          Anyone with the link can view this project, but not change it.
+        </p>
+        {error && (
+          <p role="alert" className="text-body text-danger">
+            {error}
+          </p>
+        )}
+        {token === undefined && !error && (
+          <p className="text-body text-muted">Checking…</p>
+        )}
+        {link && (
+          <div className="flex gap-2">
+            <input
+              readOnly
+              value={link}
+              aria-label="Share link"
+              onFocus={(event) => event.currentTarget.select()}
+              className="h-7 min-w-0 flex-1 rounded bg-app px-2 font-mono text-note text-ink ring-1 ring-line focus:ring-accent focus:outline-none"
+            />
+            <Button onClick={() => void copy()}>
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+        )}
+        <div className="flex justify-end">
+          {token === null && (
+            <Button
+              variant="primary"
+              disabled={busy || !projectId}
+              onClick={() => void run(() => enableShare(supabase!, projectId!))}
+            >
+              Create link
+            </Button>
+          )}
+          {token && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await disableShare(supabase!, projectId!)
+                  return null
+                })
+              }
+            >
+              Turn off link
+            </Button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

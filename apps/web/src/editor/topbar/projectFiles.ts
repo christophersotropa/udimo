@@ -10,6 +10,7 @@ import type { UiDocument } from '../../model/types.ts'
 import { cloud } from '../../store/cloud.ts'
 import { pasteFragment } from '../../store/commands.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { viewingShared } from '../../store/shareView.ts'
 import { useViewStore } from '../../store/viewStore.ts'
 import { confirmReplace } from '../panels/confirmReplace.ts'
 
@@ -57,6 +58,16 @@ export async function openProjectFile(file: File) {
 // Every way of swapping in a different design goes through here. The new
 // design isn't the cloud project that was open, so cloud saving stops (the
 // cloud copy stays as it was) until you choose Save to cloud.
+// A shared link is view only: swapping in another design would leave it
+// half in that mode. Make a copy (or go back to your design) first.
+function blockedWhileViewing(): boolean {
+  if (!viewingShared()) return false
+  useViewStore
+    .getState()
+    .showNotice('View only: make a copy, or go back to your design, first.')
+  return true
+}
+
 function replaceDocument(doc: UiDocument) {
   cloud?.unlink()
   useDocumentStore.getState().loadDocument(doc)
@@ -64,6 +75,7 @@ function replaceDocument(doc: UiDocument) {
 
 // Replaces the document with a fresh one (asking first).
 export function startFrom(make: () => UiDocument) {
+  if (blockedWhileViewing()) return
   if (confirmReplace()) replaceDocument(make())
 }
 
@@ -71,6 +83,7 @@ export function startFrom(make: () => UiDocument) {
 // picker is a file <input> made just for this and clicked from code, so
 // menus and shortcuts can both use it.
 export function pickProjectFile() {
+  if (blockedWhileViewing()) return
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = '.json,application/json'
@@ -141,6 +154,7 @@ export async function importRbxmxFile(file: File) {
 // pickProjectFile). .rbxm is allowed too, so picking the binary kind by
 // mistake gets an explanation instead of a greyed-out file.
 export function pickRbxmxFile() {
+  if (blockedWhileViewing()) return
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = '.rbxmx,.rbxm'

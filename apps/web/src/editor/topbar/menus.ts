@@ -5,6 +5,7 @@ import { DEVICES, type DeviceId } from '../../model/screen.ts'
 import { accountsAvailable } from '../../lib/supabase.ts'
 import { useAuthStore } from '../../store/authStore.ts'
 import { cloud, cloudSyncing, useCloudDialogs } from '../../store/cloud.ts'
+import { viewingShared } from '../../store/shareView.ts'
 import { useViewStore } from '../../store/viewStore.ts'
 import { actions, can, selectionHidden, selectionLocked } from '../actions.ts'
 import {
@@ -38,7 +39,13 @@ const view = () => useViewStore.getState()
 
 // Cloud saves, for signed-in users. Left out entirely when this copy of
 // Udimo has no Supabase project (a fork, say).
-const signedIn = () => useAuthStore.getState().status === 'signedIn'
+// While a shared link is open (view only), nothing can replace or save the
+// design until you make a copy.
+const notViewing = () => !viewingShared()
+const signedIn = () =>
+  useAuthStore.getState().status === 'signedIn' && notViewing()
+const ownCloudProject = () =>
+  notViewing() && !!cloud && cloudSyncing(cloud.state.getState())
 const CLOUD_ENTRIES: (MenuEntry | 'separator')[] = accountsAvailable
   ? [
       'separator',
@@ -56,7 +63,12 @@ const CLOUD_ENTRIES: (MenuEntry | 'separator')[] = accountsAvailable
         label: 'Version history…',
         run: () => useCloudDialogs.getState().show('history'),
         // Only for a cloud project of yours that's open now.
-        enabled: () => !!cloud && cloudSyncing(cloud.state.getState()),
+        enabled: ownCloudProject,
+      },
+      {
+        label: 'Share…',
+        run: () => useCloudDialogs.getState().show('share'),
+        enabled: ownCloudProject,
       },
     ]
   : []
@@ -70,22 +82,34 @@ export const MENUS: Menu[] = [
       {
         label: 'New empty ScreenGui',
         run: () => startFrom(createEmptyDocument),
+        enabled: notViewing,
       },
       {
         label: 'New from Shop example',
         run: () => startFrom(createSampleDocument),
+        enabled: notViewing,
       },
       {
         label: 'New from Pet Inventory example',
         run: () => startFrom(createPetInventoryDocument),
+        enabled: notViewing,
       },
       'separator',
-      { label: 'Open project…', shortcut: '⌘O', run: pickProjectFile },
+      {
+        label: 'Open project…',
+        shortcut: '⌘O',
+        run: pickProjectFile,
+        enabled: notViewing,
+      },
       { label: 'Save project', shortcut: '⌘S', run: saveProject },
       ...CLOUD_ENTRIES,
       'separator',
       // From Roblox Studio: right-click a ScreenGui, Save to File… (.rbxmx).
-      { label: 'Import .rbxmx from Studio…', run: pickRbxmxFile },
+      {
+        label: 'Import .rbxmx from Studio…',
+        run: pickRbxmxFile,
+        enabled: notViewing,
+      },
       { label: 'Export…', shortcut: '⌘E', run: actions.openExport },
     ],
   },

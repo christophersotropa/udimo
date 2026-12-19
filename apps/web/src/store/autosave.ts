@@ -41,6 +41,12 @@ export function loadAutosave(storage: ReadStorage): UiDocument | null {
   }
 }
 
+// Saves a document as the autosave straight away. Throws if the storage is
+// full or blocked.
+export function writeAutosave(storage: WriteStorage, document: UiDocument) {
+  storage.setItem(AUTOSAVE_KEY, serializeProject(document))
+}
+
 // What autosave is doing, for the "Saved in this browser" note.
 export type SaveStatus = 'saved' | 'saving' | 'failed'
 
@@ -58,7 +64,7 @@ export function startAutosave(
   function save() {
     timer = undefined
     try {
-      storage.setItem(AUTOSAVE_KEY, serializeProject(store.getState().document))
+      writeAutosave(storage, store.getState().document)
       onStatus('saved')
     } catch (error) {
       // The storage is full or blocked. Keep editing; just say so.
