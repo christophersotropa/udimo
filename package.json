@@ -11,12 +11,14 @@
     "preview": "npm run preview -w apps/web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run test -w apps/web"
+    "test": "npm run test -w apps/web",
+    "db:push": "supabase db push --remote"
   },
   "engines": {
     "node": ">=22.12.0"
   },
   "devDependencies": {
-    "prettier": "3.10.1"
+    "prettier": "3.10.1",
+    "supabase": "^3.7.0"
   }
 }
