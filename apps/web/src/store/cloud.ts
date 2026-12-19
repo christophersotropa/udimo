@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
 import { getBrowserStorage } from './autosave.ts'
 import { type CloudState, createCloudSync } from './cloudSync.ts'
+import { viewingShared } from './shareView.ts'
 import { useDocumentStore } from './documentStore.ts'
 
 // The editor's one cloud sync (store/cloudSync.ts), wired to the real
@@ -30,6 +31,8 @@ export const cloud = client
       userId: () => useAuthStore.getState().account?.id ?? null,
       storage: getBrowserStorage(),
       thumbnail: captureThumbnail,
+      // A shared link's design is someone else's: never saved as yours.
+      paused: viewingShared,
     })
   : null
 
@@ -60,7 +63,7 @@ export function cloudSyncing(state: CloudState): boolean {
 // Which cloud dialog is showing: the project list (Open from cloud), the
 // version history, or the conflict choice once it's been closed and reopened from the status
 // bar. The conflict dialog also opens by itself when a conflict happens.
-export type CloudDialog = 'projects' | 'conflict' | 'history'
+export type CloudDialog = 'projects' | 'conflict' | 'history' | 'share'
 interface CloudDialogs {
   open: CloudDialog | null
   show: (dialog: CloudDialog | null) => void

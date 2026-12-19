@@ -743,3 +743,17 @@ describe('the logic graph', () => {
     expect(s().document.logic).toBeUndefined()
   })
 })
+
+describe('readOnly', () => {
+  it('ignores edits while on, and allows them again after', () => {
+    const store = createDocumentStore()
+    const rootId = store.getState().document.rootId
+    store.getState().setReadOnly(true)
+    store.getState().renameNode(rootId, 'Changed')
+    expect(store.getState().document.nodes[rootId].name).not.toBe('Changed')
+    expect(store.getState().past).toHaveLength(0)
+    store.getState().setReadOnly(false)
+    store.getState().renameNode(rootId, 'Changed')
+    expect(store.getState().document.nodes[rootId].name).toBe('Changed')
+  })
+})

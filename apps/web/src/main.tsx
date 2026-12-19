@@ -42,15 +42,13 @@ import '@fontsource/roboto/900-italic.css'
 import '@fontsource/fredoka-one/400.css'
 import '@fontsource/luckiest-guy/400.css'
 import App from './app/App.tsx'
-import { createSampleDocument } from './app/sampleDocument.ts'
 import { measureLineHeight, measureTextWidth } from './lib/text.ts'
 import { fontCss } from './model/fonts.ts'
 import { setTextMetrics } from './model/textMetrics.ts'
-import {
-  getBrowserStorage,
-  loadAutosave,
-  startAutosave,
-} from './store/autosave.ts'
+import { openLocalDesign, openSharedLink } from './app/shareLink.ts'
+import { readShareToken } from './cloud/sharing.ts'
+import { accountsAvailable } from './lib/supabase.ts'
+import { getBrowserStorage } from './store/autosave.ts'
 import { startAuth } from './store/authStore.ts'
 import { useDocumentStore } from './store/documentStore.ts'
 import { loadPanelLayout, savePanelLayout } from './store/panelLayout.ts'
@@ -69,14 +67,15 @@ document.fonts.addEventListener('loadingdone', () =>
   useDocumentStore.setState({}),
 )
 
-// Before the first render: reopen your autosaved work, or show the starter
-// layout on your first visit. Then keep autosaving from here on.
+// Before the first render: a shared link's project (view only, saved
+// nowhere until you make a copy), or as usual your autosaved work, or the
+// starter layout on your first visit (app/shareLink.ts).
+const shareToken = accountsAvailable
+  ? readShareToken(window.location.search)
+  : null
+if (shareToken) openSharedLink(shareToken)
+else openLocalDesign()
 const storage = getBrowserStorage()
-const saved = storage ? loadAutosave(storage) : null
-useDocumentStore.getState().loadDocument(saved ?? createSampleDocument())
-const { setSaveStatus } = useViewStore.getState()
-if (storage) startAutosave(useDocumentStore, storage, undefined, setSaveStatus)
-else setSaveStatus('off')
 
 // The panel layout you left: restore it, and save it whenever it changes.
 if (storage) {

@@ -444,3 +444,29 @@ describe('version history', () => {
     expect(rootName(documents)).toBe('Current')
   })
 })
+
+describe('paused (viewing a shared link)', () => {
+  it('never marks, saves or creates while paused', async () => {
+    const documents = createDocumentStore()
+    const api = fakeApi()
+    let paused = true
+    const sync = createCloudSync({
+      documents,
+      api,
+      userId: () => 'me',
+      storage: fakeStorage({ [CLOUD_LINK_KEY]: JSON.stringify(LINK) }),
+      delayMs: 100,
+      paused: () => paused,
+    })
+    documents.getState().loadDocument(named('Someone else’s'))
+    await vi.advanceTimersByTimeAsync(1000)
+    await sync.saveNow()
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+    expect(sync.state.getState().link?.dirty).toBe(false)
+    paused = false
+    sync.resume()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).not.toHaveBeenCalled() // nothing was marked unsaved
+  })
+})

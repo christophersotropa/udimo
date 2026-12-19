@@ -2,6 +2,7 @@ import { Canvas } from '../editor/canvas/Canvas.tsx'
 import { ContextMenu } from '../editor/menus/ContextMenu.tsx'
 import { ExplorerPanel } from '../editor/panels/ExplorerPanel.tsx'
 import { PropertiesPanel } from '../editor/panels/PropertiesPanel.tsx'
+import { ShareBanner } from '../editor/ShareBanner.tsx'
 import { StatusBar } from '../editor/StatusBar.tsx'
 import { Timeline } from '../editor/timeline/Timeline.tsx'
 import { TopBar } from '../editor/topbar/TopBar.tsx'
@@ -28,7 +29,8 @@ const LogicEditor = lazy(() => import('../editor/logic/LogicEditor.tsx'))
 // The editor fills the window exactly (h-svh), so the page itself never
 // scrolls. overflow-clip (not hidden) means it can't be scrolled at all,
 // not even by the browser following a text selection off the edge.
-// Rows: top bar, the workspace, the status bar.
+// Rows: top bar, the shared-link strip (usually empty), the workspace,
+// the status bar.
 // The panels dock on either side of the canvas, or both on one side,
 // stacked (store/panelLayout.ts). Explorer starts left, Properties right.
 // Objects are inserted by right-clicking (or the Explorer's + buttons).
@@ -74,9 +76,11 @@ function Editor({
       // highlighted by a stray drag (a right-click drag, say), like other
       // design tools. Text boxes still select as normal, and the code
       // preview opts back in so code can be copied.
-      className="grid h-svh grid-rows-[auto_1fr_auto] overflow-clip bg-app text-ink select-none"
+      className="grid h-svh grid-rows-[auto_auto_1fr_auto] overflow-clip bg-app text-ink select-none"
     >
       <TopBar />
+      {/* A shared link's "View only" strip (empty otherwise). */}
+      <ShareBanner />
       {/* The workspace: a grid of [left side] canvas [right side], with two
           rows so panels docked on one side can stack (panelLayout.ts).
           Each panel places itself in it, so they're always the same three

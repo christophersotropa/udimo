@@ -85,6 +85,10 @@ export type DocumentState = {
   // Replaces the whole document, e.g. when opening a project file.
   // Also clears the undo history.
   loadDocument: (document: UiDocument) => void
+  // View only (a shared link): every edit is ignored until it's turned off.
+  // Selecting, copying and exporting still work.
+  readOnly: boolean
+  setReadOnly: (readOnly: boolean) => void
   // Adds a new element as the last child of `parentId` and returns its id.
   addNode: (
     parentId: NodeId,
@@ -264,6 +268,7 @@ export function createDocumentStore(
       // new version; if nothing actually changed it hands back the same
       // object, and we skip saving an undo step that would do nothing.
       function change(recipe: (doc: UiDocument) => void) {
+        if (get().readOnly) return // view only: see setReadOnly
         const before = get().document
         const after = produce(before, recipe)
         if (after === before) return
@@ -280,6 +285,8 @@ export function createDocumentStore(
         selection: [],
         keyframeCapture: null,
         setKeyframeCapture: (keyframeCapture) => set({ keyframeCapture }),
+        readOnly: false,
+        setReadOnly: (readOnly) => set({ readOnly }),
         past: [],
         future: [],
 

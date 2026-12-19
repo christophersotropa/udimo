@@ -83,6 +83,11 @@ export interface CloudSyncOptions {
   thumbnailEveryMs?: number
   /** How often autosave also adds a version to the history. */
   versionEveryMs?: number
+  /**
+   * True while syncing must not happen at all: while viewing a shared link,
+   * whose design isn't the linked project's and must never be saved over it.
+   */
+  paused?: () => boolean
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
@@ -107,6 +112,7 @@ export function createCloudSync({
   thumbnail,
   thumbnailEveryMs = THUMBNAIL_EVERY_MS,
   versionEveryMs = VERSION_EVERY_MS,
+  paused = () => false,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -170,6 +176,7 @@ export function createCloudSync({
   function active(): CloudLink | null {
     const { link, status } = get()
     if (!link || status === 'conflict' || userId() !== link.ownerId) return null
+    if (paused()) return null
     return link
   }
 
@@ -234,6 +241,7 @@ export function createCloudSync({
   // document, so they're skipped, like local autosave.
   const unsubscribe = documents.subscribe((now, before) => {
     if (now.document === before.document) return
+    if (paused()) return // a shared link's design: not this project's
     // Marked even while signed out, so signing back in saves it (resume).
     const { link, status } = get()
     if (!link || status === 'conflict') return
@@ -244,7 +252,7 @@ export function createCloudSync({
   /** Saves to the cloud now: a new project if the design isn't one yet. */
   async function saveNow(): Promise<void> {
     const user = userId()
-    if (!user) return
+    if (!user || paused()) return
     const link = get().link
     if (link && link.ownerId === user) {
       if (get().status === 'conflict') return // choose first
