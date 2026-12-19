@@ -97,6 +97,22 @@ In **Authentication > URL Configuration**:
 
 In the Vercel project, go to **Settings > Environment Variables** and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for Production and Preview. Vercel warns that `VITE_` values reach the browser: that's expected for these two (choose **Config**, keep the prefix). It would matter for a secret key, which never goes here. Without them, deployed builds just run local only.
 
+## Database changes (migrations)
+
+The database's tables and security rules live in `supabase/migrations/` as SQL files, one per change, named with the time they were made so they always run in order. They're applied with the Supabase CLI, installed as a dev dependency (`npx supabase ...`).
+
+One-time setup, from the repo root:
+
+1. `npx supabase login` opens the browser to give the CLI access to your Supabase account. Its token is kept outside the repo.
+2. `npx supabase link --project-ref <project-ref>`. The project ref is the `<project-ref>` part of your project URL. It asks for the database password from step 1 of the setup; the link is stored in `supabase/.temp/`, which is git-ignored.
+
+Then, whenever a build adds a migration:
+
+- `npm run db:push` applies any migrations your Supabase project doesn't have yet. It lists them and asks before changing anything. (It runs `supabase db push --remote`: since CLI v3, plain `db push` targets a local Docker copy of Supabase, which Udimo doesn't use.)
+- To make a new one: `npx supabase migration new <what_it_does>`, then write the SQL in the file it creates.
+
+Never edit a migration that has already been pushed: add a new one that changes things instead, the same way you'd add a commit rather than rewrite history.
+
 ## Open questions, checked in later builds
 
 - Does Roblox ever return an email to third-party apps? Assume not. (Build 74)
