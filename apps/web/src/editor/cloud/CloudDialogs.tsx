@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   CloudError,
-  type CloudProjectSummary,
+  type CloudProjectListItem,
   deleteProject,
   listProjects,
 } from '../../cloud/projects.ts'
@@ -26,7 +26,7 @@ export function CloudDialogs() {
         open={open === 'projects'}
         onClose={() => show(null)}
         label="Open from cloud"
-        width="w-[420px]"
+        width="w-[460px]"
       >
         <ProjectList onClose={() => show(null)} />
       </Dialog>
@@ -56,7 +56,7 @@ function Header({ title, onClose }: { title: string; onClose: () => void }) {
 // Your cloud projects, newest first. Click one to open it.
 function ProjectList({ onClose }: { onClose: () => void }) {
   const openId = useCloud((state) => state.link?.projectId)
-  const [projects, setProjects] = useState<CloudProjectSummary[] | null>(null)
+  const [projects, setProjects] = useState<CloudProjectListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -72,7 +72,7 @@ function ProjectList({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
-  async function open(project: CloudProjectSummary) {
+  async function open(project: CloudProjectListItem) {
     if (!cloud || busy) return
     if (project.id !== openId && !confirmReplace()) return
     setBusy(true)
@@ -86,7 +86,7 @@ function ProjectList({ onClose }: { onClose: () => void }) {
     }
   }
 
-  async function remove(project: CloudProjectSummary) {
+  async function remove(project: CloudProjectListItem) {
     if (!supabase || busy) return
     const ok = window.confirm(
       `Delete “${project.name}” from the cloud? This can’t be undone.`,
@@ -129,9 +129,10 @@ function ProjectList({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={() => void open(project)}
                 disabled={busy}
-                className="flex min-w-0 flex-1 items-baseline justify-between gap-3 py-1.5 pr-2 pl-5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-50"
+                className="flex min-w-0 flex-1 items-center gap-3 py-1.5 pr-2 pl-5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-50"
               >
-                <span className="truncate text-body text-ink">
+                <Thumbnail src={project.thumbnail} />
+                <span className="min-w-0 flex-1 truncate text-body text-ink">
                   {project.name}
                 </span>
                 <span className="shrink-0 text-note text-muted">
@@ -153,6 +154,20 @@ function ProjectList({ onClose }: { onClose: () => void }) {
         </ul>
       </div>
     </div>
+  )
+}
+
+// A project's picture, or an empty box of the same size before it has one
+// (saved before pictures existed, or only ever saved from the Logic side).
+function Thumbnail({ src }: { src: string | null }) {
+  return src ? (
+    <img
+      src={src}
+      alt=""
+      className="h-9 w-16 shrink-0 rounded-sm bg-app object-contain ring-1 ring-line"
+    />
+  ) : (
+    <span className="h-9 w-16 shrink-0 rounded-sm bg-app ring-1 ring-line" />
   )
 }
 

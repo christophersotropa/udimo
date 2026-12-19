@@ -23,6 +23,12 @@ export interface CloudProjectSummary {
   updatedAt: string
 }
 
+/** A project in the Open dialog: its summary and its picture. */
+export interface CloudProjectListItem extends CloudProjectSummary {
+  /** A small picture of the design (a data URL), or null if none yet. */
+  thumbnail: string | null
+}
+
 export interface CloudProject extends CloudProjectSummary {
   document: UiDocument
 }
@@ -42,16 +48,19 @@ const TABLE = 'projects'
 const SUMMARY_COLUMNS = 'id, name, updated_at'
 export const MAX_NAME_LENGTH = 100 // the table allows 1 to 100 characters
 
-/** Your projects, the most recently changed first. */
+/** Your projects with their pictures, the most recently changed first. */
 export async function listProjects(
   client: SupabaseClient,
-): Promise<CloudProjectSummary[]> {
+): Promise<CloudProjectListItem[]> {
   const { data, error } = await client
     .from(TABLE)
-    .select(SUMMARY_COLUMNS)
+    .select(`${SUMMARY_COLUMNS}, thumbnail`)
     .order('updated_at', { ascending: false })
   if (error) throw cloudError('load your projects', error)
-  return (data ?? []).map(toSummary)
+  return (data ?? []).map((row) => ({
+    ...toSummary(row),
+    thumbnail: typeof row.thumbnail === 'string' ? row.thumbnail : null,
+  }))
 }
 
 /** One project, with its document checked like an opened project file. */
@@ -69,14 +78,18 @@ export async function loadProject(
   return { ...toSummary(data), document: fromStored(data.document) }
 }
 
-/** Saves a document as a new cloud project, named after its ScreenGui. */
+/**
+ * Saves a document as a new cloud project, named after its ScreenGui, with
+ * a picture of it if one is given.
+ */
 export async function createProject(
   client: SupabaseClient,
   document: UiDocument,
+  thumbnail?: string,
 ): Promise<CloudProjectSummary> {
   const { data, error } = await client
     .from(TABLE)
-    .insert({ name: projectName(document), document: toStored(document) })
+    .insert(toRow(document, thumbnail))
     .select(SUMMARY_COLUMNS)
     .single()
   if (error) throw cloudError('save this project', error)
@@ -87,17 +100,19 @@ export async function createProject(
  * Saves over an existing project, but only if it hasn't changed since
  * `expectedUpdatedAt` (when this tab last opened or saved it). The database
  * only updates a row matching both the id and that time, so two tabs can't
- * silently overwrite each other's work.
+ * silently overwrite each other's work. Without a `thumbnail`, the picture
+ * already saved is kept.
  */
 export async function saveProject(
   client: SupabaseClient,
   id: string,
   document: UiDocument,
   expectedUpdatedAt: string,
+  thumbnail?: string,
 ): Promise<SaveResult> {
   const { data, error } = await client
     .from(TABLE)
-    .update({ name: projectName(document), document: toStored(document) })
+    .update(toRow(document, thumbnail))
     .eq('id', id)
     .eq('updated_at', expectedUpdatedAt)
     .select(SUMMARY_COLUMNS)
@@ -114,6 +129,16 @@ export async function deleteProject(
 ): Promise<void> {
   const { error } = await client.from(TABLE).delete().eq('id', id)
   if (error) throw cloudError('delete this project', error)
+}
+
+// The columns a save writes. The picture only when there's a new one, so
+// leaving it out keeps the old one.
+function toRow(document: UiDocument, thumbnail?: string) {
+  return {
+    name: projectName(document),
+    document: toStored(document),
+    ...(thumbnail === undefined ? {} : { thumbnail }),
+  }
 }
 
 /** A project's name: its ScreenGui's name, cut to fit the table. */

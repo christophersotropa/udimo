@@ -205,7 +205,10 @@ export function Canvas() {
             {screen.width} × {screen.height}
           </span>
         </p>
+        {/* data-thumbnail-source: the picture saved with cloud projects is
+            taken from this element (canvas/thumbnail.ts). */}
         <div
+          data-thumbnail-source
           className="relative overflow-hidden"
           style={
             {
