@@ -52,7 +52,7 @@ You do these steps yourself in each website's dashboard. None of the values you 
 
 1. Sign up at [supabase.com](https://supabase.com) with GitHub, then click **New project**. Call it `udimo` and pick the free plan and a region near you.
 2. Save the database password in your password manager. Udimo doesn't use it, but you'd need it to reset things.
-3. Open **Project Settings > API Keys** and copy the **Project URL** and the **publishable key**.
+3. Open **Project Settings > API Keys** and copy the **Project URL** and the **publishable key**. The URL is just `https://<project-ref>.supabase.co`: if what you copied ends in `/rest/v1/`, remove that part (the library adds it itself, and sign-in fails with it).
 4. In `apps/web/`, copy `.env.example` to `.env.local`, then paste the URL and the publishable key in.
 
 ### 2. Redirect URLs
@@ -62,8 +62,8 @@ In **Authentication > URL Configuration**:
 - **Site URL:** your production Vercel URL.
 - **Redirect URLs:** add
   - `http://localhost:5173/**` (the Vite dev server)
-  - `https://*-<your-vercel-account-slug>.vercel.app/**` (preview deployments)
-  - your production URL followed by `/**`
+  - `https://udimo-*.vercel.app/**` (preview deployments, whose addresses change with each branch)
+  - `https://udimo-udsl.vercel.app/**` (production)
 
 ### 3. GitHub
 
@@ -95,7 +95,7 @@ In **Authentication > URL Configuration**:
 
 ### 6. Vercel
 
-In the Vercel project, go to **Settings > Environment Variables** and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for Production and Preview. Without them, deployed builds just run local only.
+In the Vercel project, go to **Settings > Environment Variables** and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for Production and Preview. Vercel warns that `VITE_` values reach the browser: that's expected for these two (choose **Config**, keep the prefix). It would matter for a secret key, which never goes here. Without them, deployed builds just run local only.
 
 ## Open questions, checked in later builds
 

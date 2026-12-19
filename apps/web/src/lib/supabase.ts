@@ -29,7 +29,9 @@ export function readSupabaseConfig(
   return { url: url.trim(), publishableKey: publishableKey.trim() }
 }
 
-const config = readSupabaseConfig(import.meta.env)
+/** This copy's settings, or null when it runs without accounts. */
+export const supabaseConfig = readSupabaseConfig(import.meta.env)
+const config = supabaseConfig
 
 export const supabase: SupabaseClient | null = config
   ? createClient(config.url, config.publishableKey, {
