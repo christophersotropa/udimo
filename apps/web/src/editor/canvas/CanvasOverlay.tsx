@@ -15,7 +15,11 @@ import { ScreenLabel } from './ScreenLabel.tsx'
 // clicks through (except on the arrows).
 export function CanvasOverlay() {
   return (
-    <div className="pointer-events-none absolute inset-0 z-[1000000]">
+    // data-editor-only: left out of the cloud thumbnail (thumbnail.ts).
+    <div
+      data-editor-only
+      className="pointer-events-none absolute inset-0 z-[1000000]"
+    >
       <SnapGuides />
       <SizeBadge />
       <PageControls />

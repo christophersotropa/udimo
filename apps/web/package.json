@@ -18,6 +18,7 @@
     "@supabase/supabase-js": "^2.120.1",
     "@xyflow/react": "^13.0.3",
     "immer": "^11.2.10",
+    "modern-screenshot": "^4.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

@@ -10,12 +10,17 @@ function fakeApi() {
   let clock = 0
   const nextTime = () => `t${++clock}`
   const api = {
-    create: vi.fn(async () => ({ id: 'p1', name: 'A', updatedAt: nextTime() })),
+    create: vi.fn(async (_document: UiDocument, _thumbnail?: string) => ({
+      id: 'p1',
+      name: 'A',
+      updatedAt: nextTime(),
+    })),
     save: vi.fn(
       async (
         id: string,
         _document: UiDocument,
         _expectedUpdatedAt: string,
+        _thumbnail?: string,
       ): Promise<SaveResult> => ({
         status: 'saved',
         project: { id, name: 'A', updatedAt: nextTime() },
@@ -58,6 +63,7 @@ function setup({
   api = fakeApi(),
   user = 'me' as string | null,
   link = null as CloudLink | null,
+  thumbnail = undefined as (() => Promise<string | null>) | undefined,
 } = {}) {
   const documents = createDocumentStore()
   documents.getState().loadDocument(named('Start'))
@@ -71,6 +77,8 @@ function setup({
     userId: () => currentUser,
     storage,
     delayMs: 100,
+    thumbnail,
+    thumbnailEveryMs: 60_000,
   })
   const edit = (name = 'Edited') =>
     documents.getState().renameNode(documents.getState().document.rootId, name)
@@ -291,5 +299,65 @@ describe('opening and unlinking', () => {
       storage: fakeStorage({ [CLOUD_LINK_KEY]: '{not json' }),
     })
     expect(sync.state.getState().link).toBeNull()
+  })
+})
+
+describe('thumbnails', () => {
+  const PICTURE = 'data:image/webp;base64,UklGRg=='
+  const picture = () => vi.fn(async (): Promise<string | null> => PICTURE)
+
+  it('sends a picture with Save to cloud', async () => {
+    const thumbnail = picture()
+    const { sync, api } = setup({ thumbnail })
+    await sync.saveNow()
+    expect(api.create).toHaveBeenCalledWith(expect.anything(), PICTURE)
+  })
+
+  it('updates the picture at most once a minute while autosaving', async () => {
+    const thumbnail = picture()
+    const { api, edit } = setup({ link: LINK, thumbnail })
+    edit('One')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save.mock.calls[0][3]).toBe(PICTURE) // first save: due
+    edit('Two')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save.mock.calls[1][3]).toBeUndefined() // kept
+    await vi.advanceTimersByTimeAsync(60_000)
+    edit('Three')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save.mock.calls[2][3]).toBe(PICTURE) // a minute later
+    expect(thumbnail).toHaveBeenCalledTimes(2)
+  })
+
+  it('always takes a new picture for Save to cloud', async () => {
+    const thumbnail = picture()
+    const { sync, api, edit } = setup({ link: LINK, thumbnail })
+    edit('One')
+    await vi.advanceTimersByTimeAsync(100)
+    await sync.saveNow()
+    expect(api.save.mock.calls[1][3]).toBe(PICTURE)
+  })
+
+  it('keeps the old picture when none can be taken', async () => {
+    const { api, edit } = setup({
+      link: LINK,
+      thumbnail: async () => null, // the Logic side is showing, say
+    })
+    edit()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save.mock.calls[0][3]).toBeUndefined()
+  })
+
+  it('still saves when taking the picture fails', async () => {
+    const { sync, api, edit } = setup({
+      link: LINK,
+      thumbnail: async () => {
+        throw new Error('canvas too big')
+      },
+    })
+    edit()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(sync.state.getState().status).toBe('saved')
   })
 })

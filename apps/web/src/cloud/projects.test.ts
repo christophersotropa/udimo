@@ -50,6 +50,8 @@ function documentNamed(name: string): UiDocument {
   return document
 }
 
+const PICTURE = 'data:image/webp;base64,UklGRg=='
+
 const ROW = {
   id: 'p1',
   name: 'ShopGui',
@@ -58,13 +60,24 @@ const ROW = {
 
 describe('listProjects', () => {
   it('asks for your projects, newest first, without their documents', async () => {
-    const { client, requests } = fakeServer({ body: [ROW] })
+    const { client, requests } = fakeServer({
+      body: [
+        { ...ROW, thumbnail: PICTURE },
+        { ...ROW, id: 'p2', thumbnail: null },
+      ],
+    })
     expect(await listProjects(client)).toEqual([
-      { id: 'p1', name: 'ShopGui', updatedAt: ROW.updated_at },
+      {
+        id: 'p1',
+        name: 'ShopGui',
+        updatedAt: ROW.updated_at,
+        thumbnail: PICTURE,
+      },
+      { id: 'p2', name: 'ShopGui', updatedAt: ROW.updated_at, thumbnail: null },
     ])
     const { url } = requests[0]
     expect(url.pathname).toBe('/rest/v1/projects')
-    expect(url.searchParams.get('select')).toBe('id,name,updated_at')
+    expect(url.searchParams.get('select')).toBe('id,name,updated_at,thumbnail')
     expect(url.searchParams.get('order')).toBe('updated_at.desc')
   })
 
@@ -118,6 +131,12 @@ describe('createProject', () => {
     expect(body).toEqual({ name: 'ShopGui', document: toStored(document) })
   })
 
+  it('sends a picture when there is one', async () => {
+    const { client, requests } = fakeServer({ status: 201, body: ROW })
+    await createProject(client, documentNamed('ShopGui'), PICTURE)
+    expect(requests[0].body).toMatchObject({ thumbnail: PICTURE })
+  })
+
   it('explains a Row Level Security refusal', async () => {
     const { client } = fakeServer({
       status: 403,
@@ -162,6 +181,14 @@ describe('saveProject', () => {
     expect(method).toBe('PATCH')
     expect(url.searchParams.get('id')).toBe('eq.p1')
     expect(url.searchParams.get('updated_at')).toBe(`eq.${ROW.updated_at}`)
+  })
+
+  it('keeps the saved picture unless given a new one', async () => {
+    const { client, requests } = fakeServer({ body: [ROW] })
+    await saveProject(client, 'p1', documentNamed('A'), ROW.updated_at)
+    expect(requests[0].body).not.toHaveProperty('thumbnail')
+    await saveProject(client, 'p1', documentNamed('A'), ROW.updated_at, PICTURE)
+    expect(requests[1].body).toMatchObject({ thumbnail: PICTURE })
   })
 
   it('reports a conflict when no row matched', async () => {

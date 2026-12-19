@@ -1,6 +1,7 @@
 import { create, useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { createProject, loadProject, saveProject } from '../cloud/projects.ts'
+import { captureThumbnail } from '../editor/canvas/thumbnail.ts'
 import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
 import { getBrowserStorage } from './autosave.ts'
@@ -16,13 +17,15 @@ export const cloud = client
   ? createCloudSync({
       documents: useDocumentStore,
       api: {
-        create: (document) => createProject(client, document),
-        save: (id, document, expected) =>
-          saveProject(client, id, document, expected),
+        create: (document, thumbnail) =>
+          createProject(client, document, thumbnail),
+        save: (id, document, expected, thumbnail) =>
+          saveProject(client, id, document, expected, thumbnail),
         load: (id) => loadProject(client, id),
       },
       userId: () => useAuthStore.getState().account?.id ?? null,
       storage: getBrowserStorage(),
+      thumbnail: captureThumbnail,
     })
   : null
 

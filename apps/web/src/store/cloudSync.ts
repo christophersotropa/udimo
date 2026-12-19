@@ -43,11 +43,15 @@ export interface CloudState {
 
 /** The database calls (src/cloud/projects.ts, with the client filled in). */
 export interface CloudApi {
-  create: (document: UiDocument) => Promise<CloudProjectSummary>
+  create: (
+    document: UiDocument,
+    thumbnail?: string,
+  ) => Promise<CloudProjectSummary>
   save: (
     id: string,
     document: UiDocument,
     expectedUpdatedAt: string,
+    thumbnail?: string,
   ) => Promise<SaveResult>
   load: (id: string) => Promise<CloudProject>
 }
@@ -60,12 +64,23 @@ export interface CloudSyncOptions {
   /** Where the link is kept across reloads (localStorage), if anywhere. */
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
   delayMs?: number
+  /**
+   * Takes a small picture of the design (a data URL), or null when it
+   * can't right now (the canvas isn't showing). Optional: without it,
+   * projects are saved without pictures.
+   */
+  thumbnail?: () => Promise<string | null>
+  /** How often autosave also updates the picture. */
+  thumbnailEveryMs?: number
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
 // Longer than local autosave's half second: each cloud save is a network
 // request, and a pause of two seconds is still well before you'd close a tab.
 const CLOUD_SAVE_DELAY_MS = 2000
+// Taking a picture copies the whole canvas, which takes a moment, so
+// autosave only does it once a minute. Save to cloud always does.
+const THUMBNAIL_EVERY_MS = 60_000
 
 export type CloudSync = ReturnType<typeof createCloudSync>
 
@@ -75,6 +90,8 @@ export function createCloudSync({
   userId,
   storage = null,
   delayMs = CLOUD_SAVE_DELAY_MS,
+  thumbnail,
+  thumbnailEveryMs = THUMBNAIL_EVERY_MS,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -86,6 +103,25 @@ export function createCloudSync({
   let saving = false // a save request is on its way
   let again = false // edits came in during it: save once more after
   let creating = false // a new project is being made (Save to cloud)
+  // When the open project's picture was last updated; null means not since
+  // it was opened, so the next save updates it.
+  let pictureAt: number | null = null
+
+  // A new picture, or undefined to keep the saved one: when it isn't due
+  // (unless `force`), or can't be taken. Never stops a save.
+  async function picture(force: boolean): Promise<string | undefined> {
+    if (!thumbnail) return undefined
+    const due = pictureAt === null || Date.now() - pictureAt >= thumbnailEveryMs
+    if (!force && !due) return undefined
+    try {
+      const taken = await thumbnail()
+      if (taken === null) return undefined
+      pictureAt = Date.now()
+      return taken
+    } catch {
+      return undefined
+    }
+  }
 
   const get = () => state.getState()
   const setLink = (link: CloudLink | null) => {
@@ -106,7 +142,7 @@ export function createCloudSync({
     timer = setTimeout(() => void save(), delayMs)
   }
 
-  async function save(): Promise<void> {
+  async function save(forcePicture = false): Promise<void> {
     timer = undefined
     const link = active()
     if (!link) return
@@ -119,7 +155,12 @@ export function createCloudSync({
     const document = documents.getState().document
     state.setState({ status: 'saving', error: null })
     try {
-      const result = await api.save(link.projectId, document, link.updatedAt)
+      const result = await api.save(
+        link.projectId,
+        document,
+        link.updatedAt,
+        await picture(forcePicture),
+      )
       // Opened another project (or a new design) while this was saving?
       // Then this answer is about a design that's no longer open.
       if (get().link?.projectId !== link.projectId) return
@@ -163,14 +204,14 @@ export function createCloudSync({
     if (link && link.ownerId === user) {
       if (get().status === 'conflict') return // choose first
       clearTimeout(timer)
-      return save()
+      return save(true)
     }
     if (creating) return // a second click while the first is on its way
     creating = true
     const document = documents.getState().document
     state.setState({ status: 'saving', error: null })
     try {
-      const project = await api.create(document)
+      const project = await api.create(document, await picture(true))
       setLink({
         projectId: project.id,
         ownerId: user,
@@ -224,6 +265,7 @@ export function createCloudSync({
     clearTimeout(timer)
     timer = undefined
     again = false
+    pictureAt = null
     setLink(null)
     state.setState({ status: 'idle', error: null })
   }
