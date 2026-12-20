@@ -896,9 +896,41 @@ h1 {
   left: calc(560 * var(--px));
   top: calc(250 * var(--px));
 }
+/* A comment pin on the Dragon card's top-right corner (cards are 166 wide
+   with 16 between, so it starts at 648), hanging just inside it. One size
+   on screen, like the cursors' name flags. */
+.note-pin {
+  position: absolute;
+  left: calc(814 * var(--px));
+  top: calc(272 * var(--px));
+  transform: translate(calc(-100% - 4px), 4px);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding-inline: 7px;
+  border-radius: 999px;
+  background-color: var(--color-accent-fill);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--color-accent-ink);
+}
+.note-pin svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+/* Four facts: two by two. */
 .facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px 48px;
   font-size: 15px;
   color: var(--color-muted);
