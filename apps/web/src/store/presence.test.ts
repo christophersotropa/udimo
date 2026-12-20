@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { presenceTarget } from './presence.ts'
+import { personColor } from '../cloud/presence.ts'
+import { pointersOf, presenceTarget } from './presence.ts'
 
 describe('presenceTarget', () => {
   const link = { projectId: 'p1', userId: 'me' }
@@ -19,5 +20,25 @@ describe('presenceTarget', () => {
 
   it('is nothing while viewing a shared link', () => {
     expect(presenceTarget(link, 'me', true)).toBeNull()
+  })
+})
+
+describe('pointersOf', () => {
+  const pointer = (userId: string) => ({
+    userId,
+    at: null,
+    device: 'pc',
+    selection: [],
+  })
+  const person = (userId: string) => ({
+    userId,
+    name: userId,
+    avatarUrl: null,
+    color: personColor(userId),
+  })
+
+  it('drops the pointer of someone who left', () => {
+    const pointers = { a: pointer('a'), b: pointer('b') }
+    expect(pointersOf(pointers, [person('a')])).toEqual({ a: pointer('a') })
   })
 })

@@ -1,17 +1,60 @@
 import { create } from 'zustand'
-import { joinPresence, type Person } from '../cloud/presence.ts'
+import {
+  latestOnly,
+  MAX_SELECTION,
+  POINTER_EVENT,
+  type PointerNote,
+  readPointer,
+  samePointer,
+} from '../cloud/pointers.ts'
+import {
+  joinProjectChannel,
+  type Person,
+  type ProjectChannel,
+} from '../cloud/presence.ts'
 import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
 import { cloud } from './cloud.ts'
+import { useDocumentStore } from './documentStore.ts'
 import { useShareView } from './shareView.ts'
+import { useViewStore } from './viewStore.ts'
 
-// Who has the open project open, for the top bar (editor/topbar/People.tsx).
-// The list comes from the project's live channel (cloud/presence.ts); this
-// file decides when to be on a channel, and which one.
+// Who has the open project open (editor/topbar/People.tsx), and where
+// their pointers and selections are (editor/canvas/RemotePointers.tsx).
+// Both come from the project's live channel (cloud/presence.ts); this file
+// decides when to be on a channel and which one, and sends your own
+// pointer and selection to it.
 
-export const usePresence = create<{ people: Person[] }>()(() => ({
+interface PresenceState {
+  people: Person[]
+  /** Each other person's latest pointer and selection, by their user id. */
+  pointers: Record<string, PointerNote>
+}
+
+export const usePresence = create<PresenceState>()(() => ({
   people: [],
+  pointers: {},
 }))
+
+/**
+ * How often your pointer is sent at most. Ten times a second looks smooth
+ * (the canvas glides between positions) and stays well inside Realtime's
+ * limit on messages per second, even with several people moving.
+ */
+export const POINTER_EVERY_MS = 100
+
+// Where your pointer is on the canvas, in game pixels (null: not over it).
+// Set by the canvas through reportPointer.
+let myPointer: { x: number; y: number } | null = null
+// Sends your pointer and selection if they changed. Does nothing until
+// startPresence has run and a channel is joined.
+let announce: (force?: boolean) => void = () => {}
+
+/** Called by the canvas as your pointer moves over it, or leaves (null). */
+export function reportPointer(at: { x: number; y: number } | null) {
+  myPointer = at
+  announce()
+}
 
 /**
  * Which project's channel to be on, if any: the open design must be a
@@ -28,7 +71,21 @@ export function presenceTarget(
 }
 
 /**
- * Starts keeping the list up to date. Called once, from main.tsx. It
+ * The other people's pointers after the list of people changed: anyone
+ * who left is dropped.
+ */
+export function pointersOf(
+  pointers: Record<string, PointerNote>,
+  people: Person[],
+): Record<string, PointerNote> {
+  const here = new Set(people.map((person) => person.userId))
+  return Object.fromEntries(
+    Object.entries(pointers).filter(([userId]) => here.has(userId)),
+  )
+}
+
+/**
+ * Starts keeping all of that up to date. Called once, from main.tsx. It
  * re-checks whenever the open project, the sign-in or a shared link
  * changes, leaving the old channel before joining the new one.
  */
@@ -38,7 +95,32 @@ export function startPresence() {
   const sync = cloud
 
   let joined: string | null = null
-  let leave: (() => void) | null = null
+  let channel: ProjectChannel | null = null
+  let lastSent: PointerNote | null = null
+  const sender = latestOnly<PointerNote>(
+    (note) => channel?.send(POINTER_EVENT, note),
+    POINTER_EVERY_MS,
+  )
+
+  // Your pointer and selection, as the others should see them now.
+  announce = (force = false) => {
+    const userId = useAuthStore.getState().account?.id
+    if (!channel || !userId) return
+    const view = useViewStore.getState()
+    const note: PointerNote = {
+      userId,
+      // Only on the Design side: the Logic side has no canvas to point at.
+      at:
+        myPointer && view.mode === 'design'
+          ? { x: Math.round(myPointer.x), y: Math.round(myPointer.y) }
+          : null,
+      device: view.device,
+      selection: useDocumentStore.getState().selection.slice(0, MAX_SELECTION),
+    }
+    if (!force && lastSent && samePointer(lastSent, note)) return
+    lastSent = note
+    sender.push(note)
+  }
 
   const check = () => {
     const account = useAuthStore.getState().account
@@ -48,18 +130,44 @@ export function startPresence() {
       useShareView.getState().view !== null,
     )
     if (target === joined) return
-    leave?.()
-    leave = null
+    channel?.leave()
+    channel = null
+    sender.cancel()
+    lastSent = null
     joined = target
-    usePresence.setState({ people: [] })
+    usePresence.setState({ people: [], pointers: {} })
     if (!target || !account) return
-    leave = joinPresence(
+    const me = account.id
+    channel = joinProjectChannel(
       client,
       target,
-      { userId: account.id, name: account.name, avatarUrl: account.avatarUrl },
-      (people) => {
-        // A late answer from a channel that's been left is ignored.
-        if (joined === target) usePresence.setState({ people })
+      { userId: me, name: account.name, avatarUrl: account.avatarUrl },
+      {
+        onPeople(people) {
+          // A late answer from a channel that's been left is ignored.
+          if (joined !== target) return
+          const before = new Set(
+            usePresence.getState().people.map((person) => person.userId),
+          )
+          const arrived = people.some(
+            (person) => person.userId !== me && !before.has(person.userId),
+          )
+          usePresence.setState((state) => ({
+            people,
+            pointers: pointersOf(state.pointers, people),
+          }))
+          // Someone new can't have heard where you are: tell them, even
+          // if nothing changed since the last message.
+          if (arrived) announce(true)
+        },
+        onMessage(event, payload) {
+          if (joined !== target || event !== POINTER_EVENT) return
+          const note = readPointer(payload)
+          if (!note || note.userId === me) return
+          usePresence.setState((state) => ({
+            pointers: { ...state.pointers, [note.userId]: note },
+          }))
+        },
       },
     )
   }
@@ -68,4 +176,13 @@ export function startPresence() {
   useAuthStore.subscribe(check)
   useShareView.subscribe(check)
   check()
+
+  // Selecting something, or switching device or side, changes what the
+  // others should see.
+  useDocumentStore.subscribe((now, before) => {
+    if (now.selection !== before.selection) announce()
+  })
+  useViewStore.subscribe((now, before) => {
+    if (now.device !== before.device || now.mode !== before.mode) announce()
+  })
 }

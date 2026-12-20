@@ -10,7 +10,10 @@ import { safePicture } from './members.ts'
 // people come and go. That feature is called Presence. Nothing is saved:
 // when you close the project, you're gone from the list.
 //
-// Plain TypeScript, no React. `joinPresence` is handed the Supabase client,
+// The same channel carries what people send each other while working
+// (cloud/pointers.ts).
+//
+// Plain TypeScript, no React. `joinProjectChannel` is handed the Supabase client,
 // so tests can give it a pretend one (presence.test.ts).
 
 /** Someone with the project open. */
@@ -115,23 +118,40 @@ function readNote(note: unknown): PresenceNote | null {
 /** The parts of the Supabase client this needs. */
 export type PresenceClient = Pick<SupabaseClient, 'channel' | 'removeChannel'>
 
+/** A project's channel, once joined. */
+export interface ProjectChannel {
+  /**
+   * Sends a message to everyone else on the channel (Realtime's Broadcast:
+   * passed along, not stored). Dropped while the channel isn't connected.
+   */
+  send: (event: string, payload: unknown) => void
+  /** Leaves the channel. */
+  leave: () => void
+}
+
 /**
- * Joins a project's channel and announces `me` on it. `onChange` is called
- * with everyone there (you included) each time the list changes. Returns a
- * function that leaves the channel.
+ * Joins a project's channel and announces `me` on it.
+ *
+ * `onPeople` is called with everyone there (you included) each time the
+ * list changes. `onMessage` is called with each message someone else sends
+ * (you don't receive your own).
  *
  * If the connection drops, Realtime reconnects and joins again by itself,
  * and you're announced again. If the database refuses (you're not in the
  * project), the list just stays empty.
  */
-export function joinPresence(
+export function joinProjectChannel(
   client: PresenceClient,
   projectId: string,
   me: Omit<PresenceNote, 'joinedAt'>,
-  onChange: (people: Person[]) => void,
+  handlers: {
+    onPeople: (people: Person[]) => void
+    onMessage?: (event: string, payload: unknown) => void
+  },
   now: () => number = Date.now,
-): () => void {
+): ProjectChannel {
   const joinedAt = now()
+  let connected = false
   const channel = client.channel(projectTopic(projectId), {
     // private: the database checks you may join. key: your entry in the
     // presence state, so two tabs of yours share one.
@@ -141,14 +161,28 @@ export function joinPresence(
     // "sync" fires whenever the list is up to date again: after joining,
     // and after anyone arrives or leaves.
     .on('presence', { event: 'sync' }, () => {
-      onChange(peopleFrom(channel.presenceState()))
+      handlers.onPeople(peopleFrom(channel.presenceState()))
+    })
+    // Every broadcast message, whatever its name.
+    .on('broadcast', { event: '*' }, (message) => {
+      handlers.onMessage?.(message.event, message.payload)
     })
     .subscribe((status) => {
+      connected = status === 'SUBSCRIBED'
       // Joined (or joined again after a reconnect): say who you are.
-      if (status === 'SUBSCRIBED') void channel.track({ ...me, joinedAt })
+      if (connected) void channel.track({ ...me, joinedAt })
     })
-  return () => {
-    void client.removeChannel(channel)
+  return {
+    send(event, payload) {
+      // Not connected: skip it. (The library would otherwise fall back to
+      // a slower web request for each message.)
+      if (!connected) return
+      void channel.send({ type: 'broadcast', event, payload })
+    },
+    leave() {
+      connected = false
+      void client.removeChannel(channel)
+    },
   }
 }
 
