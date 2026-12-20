@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { CHANGES_EVENT, readSaved, SAVED_EVENT } from '../cloud/edits.ts'
+import { ACCESS_EVENT, readAccessNote } from '../cloud/members.ts'
 import {
   latestOnly,
   MAX_SELECTION,
@@ -52,6 +53,18 @@ let myPointer: { x: number; y: number } | null = null
 // Sends your pointer and selection if they changed. Does nothing until
 // startPresence has run and a channel is joined.
 let announce: (force?: boolean) => void = () => {}
+
+// Sends a message on the joined channel, if any. Set by startPresence.
+let sendToProject: (event: string, payload: unknown) => void = () => {}
+
+/**
+ * Called by the Share dialog after the owner removes someone: tells that
+ * person's editor, if it has the project open, so it closes the project
+ * now instead of finding out at its next save.
+ */
+export function tellRemoved(userId: string) {
+  sendToProject(ACCESS_EVENT, { userId })
+}
 
 /** Called by the canvas as your pointer moves over it, or leaves (null). */
 export function reportPointer(at: { x: number; y: number } | null) {
@@ -124,6 +137,7 @@ export function startPresence() {
     void channel?.send(SAVED_EVENT, { updatedAt })
   }
   together.isLive = edits.isLive
+  sendToProject = (event, payload) => void channel?.send(event, payload)
 
   // Your pointer and selection, as the others should see them now.
   announce = (force = false) => {
@@ -196,6 +210,13 @@ export function startPresence() {
           if (event === CHANGES_EVENT) return edits.receive(payload)
           // Someone joined: they're sent your unsaved edits once more.
           if (event === HELLO_EVENT) return edits.sendUnsaved()
+          if (event === ACCESS_EVENT) {
+            // The owner removed someone. If it's you, ask the database:
+            // when it agrees, the design is unlinked and the channel left
+            // (see cloudSync's checkAccess).
+            if (readAccessNote(payload)?.userId === me) void sync.checkAccess()
+            return
+          }
           if (event === SAVED_EVENT) {
             const saved = readSaved(payload)
             if (saved) sync.adoptSave(target, saved.updatedAt)

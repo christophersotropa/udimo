@@ -64,6 +64,14 @@ export function CloudDialogs() {
       >
         <Share onClose={() => show(null)} />
       </Dialog>
+      <Dialog
+        open={open === 'removed'}
+        onClose={() => show(null)}
+        label="No longer in this project"
+        width="w-[400px]"
+      >
+        <Removed onClose={() => show(null)} />
+      </Dialog>
       {/* An invite link that needs a sign-in, or didn't work. */}
       <InviteDialog />
     </>
@@ -301,6 +309,25 @@ function Thumbnail({ src }: { src: string | null }) {
     />
   ) : (
     <span className="h-9 w-16 shrink-0 rounded-sm bg-app ring-1 ring-line" />
+  )
+}
+
+// The open project is gone for you: its owner removed you, or deleted it.
+// The design stays open as a local one (cloudSync's lostAccess).
+function Removed({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="flex flex-col">
+      <Header title="No longer in this project" onClose={onClose} />
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <p className="text-body text-muted">
+          You were removed from this project, or it was deleted. Your copy stays
+          open here, saved in this browser only.
+        </p>
+        <div className="flex justify-end">
+          <Button onClick={onClose}>OK</Button>
+        </div>
+      </div>
+    </div>
   )
 }
 

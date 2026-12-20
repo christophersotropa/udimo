@@ -46,6 +46,8 @@ export const cloud = client
       onSaved: (projectId, updatedAt, saved) =>
         together.afterSave(projectId, updatedAt, saved),
       together: () => together.isLive(),
+      // Removed from the project (or it was deleted): say so.
+      onLostAccess: () => useCloudDialogs.getState().show('removed'),
     })
   : null
 
@@ -76,7 +78,8 @@ export function cloudSyncing(state: CloudState): boolean {
 // Which cloud dialog is showing: the project list (Open from cloud), the
 // version history, or the conflict choice once it's been closed and reopened from the status
 // bar. The conflict dialog also opens by itself when a conflict happens.
-export type CloudDialog = 'projects' | 'conflict' | 'history' | 'share'
+export type CloudDialog =
+  'projects' | 'conflict' | 'history' | 'share' | 'removed'
 interface CloudDialogs {
   open: CloudDialog | null
   show: (dialog: CloudDialog | null) => void

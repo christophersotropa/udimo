@@ -40,6 +40,12 @@ export interface CloudProject extends CloudProjectSummary {
 export class CloudError extends Error {}
 
 /**
+ * The project can't be found: it was deleted, or you were removed from it.
+ * (The database doesn't say which: rows you may not see simply aren't there.)
+ */
+export class ProjectGoneError extends CloudError {}
+
+/**
  * The result of saving over an existing project. "conflict" means it changed
  * somewhere else (another tab, another computer) since it was opened here,
  * or it was deleted, so nothing was overwritten.
@@ -80,7 +86,7 @@ export async function loadProject(
     .eq('id', id)
     .maybeSingle()
   if (error) throw cloudError('open this project', error)
-  if (!data) throw new CloudError('This project no longer exists.')
+  if (!data) throw new ProjectGoneError('This project no longer exists.')
   return { ...toSummary(data), document: fromStored(data.document) }
 }
 

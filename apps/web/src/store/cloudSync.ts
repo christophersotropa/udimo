@@ -1,6 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import {
   CloudError,
+  ProjectGoneError,
   type CloudProject,
   type CloudProjectSummary,
   type SaveResult,
@@ -106,6 +107,11 @@ export interface CloudSyncOptions {
    * holds their edits, so nothing of theirs is overwritten.
    */
   together?: () => boolean
+  /**
+   * Called when the open project turns out to be gone for this account
+   * (deleted, or they were removed from it), after the design was unlinked.
+   */
+  onLostAccess?: () => void
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
@@ -135,6 +141,7 @@ export function createCloudSync({
   paused = () => false,
   onSaved,
   together = () => false,
+  onLostAccess,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -272,7 +279,8 @@ export function createCloudSync({
       if (changedSince || again) schedule()
     } catch (error) {
       if (get().link?.projectId !== link.projectId) return
-      state.setState({ status: 'failed', error: messageOf(error) })
+      if (error instanceof ProjectGoneError) lostAccess()
+      else state.setState({ status: 'failed', error: messageOf(error) })
     } finally {
       saving = false
     }
@@ -441,8 +449,41 @@ export function createCloudSync({
       const project = await api.load(link.projectId)
       if (get().link?.projectId !== link.projectId) return null
       return { document: project.document, updatedAt: project.updatedAt }
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof ProjectGoneError &&
+        get().link?.projectId === link.projectId
+      ) {
+        lostAccess()
+      }
       return null
+    }
+  }
+
+  // The open project is gone for this account. The design stays open, as
+  // a local one that's no longer any cloud project.
+  function lostAccess() {
+    unlink()
+    onLostAccess?.()
+  }
+
+  /**
+   * Asks the database whether the open project is still there for this
+   * account, after a hint that it may not be (the owner removed someone).
+   * If it's gone, the design is unlinked. A failed request changes nothing.
+   */
+  async function checkAccess(): Promise<void> {
+    const link = get().link
+    if (!link || userId() !== link.userId) return
+    try {
+      await api.load(link.projectId)
+    } catch (error) {
+      if (
+        error instanceof ProjectGoneError &&
+        get().link?.projectId === link.projectId
+      ) {
+        lostAccess()
+      }
     }
   }
 
@@ -478,6 +519,7 @@ export function createCloudSync({
     resume,
     adoptSave,
     loadSaved,
+    checkAccess,
     caughtUp,
     stop,
   }

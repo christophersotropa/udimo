@@ -130,6 +130,27 @@ export async function removeMember(
   if (error) throw new CloudError(`Couldn't remove them. ${error.message}`)
 }
 
+/**
+ * The name of the message the owner sends on the project's channel
+ * (cloud/presence.ts) after removing someone, so their editor finds out
+ * straight away instead of at its next save.
+ */
+export const ACCESS_EVENT = 'access'
+
+/**
+ * A received "access" message: whose access changed. It comes from someone
+ * else's browser and is only a hint: the person named asks the database
+ * whether they're still in the project. null if it isn't one.
+ */
+export function readAccessNote(payload: unknown): { userId: string } | null {
+  if (typeof payload !== 'object' || payload === null) return null
+  const { userId } = payload as Record<string, unknown>
+  if (typeof userId !== 'string' || userId === '' || userId.length > 64) {
+    return null
+  }
+  return { userId }
+}
+
 /** The full invite link for a token: the editor's address on this site. */
 export function inviteUrl(
   token: string,
