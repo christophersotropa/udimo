@@ -5,9 +5,11 @@ import {
   type Thread,
 } from '../../cloud/comments.ts'
 import { personColor } from '../../cloud/presence.ts'
+import { NO_ACCOUNT_ID } from '../../lib/localComments.ts'
 import { timeAgo } from '../../lib/timeAgo.ts'
 import { useAuthStore } from '../../store/authStore.ts'
 import {
+  canComment,
   postComment,
   removeComment,
   resolveThread,
@@ -28,8 +30,8 @@ import { Face } from '../topbar/People.tsx'
 // selected element are marked with a bar in the accent colour.
 export function CommentsPanel() {
   const open = useComments((state) => state.open)
-  const projectId = useComments((state) => state.projectId)
-  if (!open || !projectId) return null
+  const allowed = useComments(canComment)
+  if (!open || !allowed) return null
   return (
     <aside
       aria-label="Comments"
@@ -185,10 +187,13 @@ function ThreadItem({ thread }: { thread: Thread }) {
 }
 
 // One comment: who wrote it and when, then the text. Your own comments
-// can be deleted.
+// can be deleted, and on the local design every comment is yours.
 function CommentBody({ comment }: { comment: ProjectComment }) {
   const myId = useAuthStore((state) => state.account?.id)
-  const name = comment.authorName ?? 'Someone'
+  const local = useComments((state) => state.local)
+  const name =
+    comment.authorName ??
+    (comment.authorId === NO_ACCOUNT_ID ? 'You' : 'Someone')
   return (
     <div>
       <div className="flex items-center gap-2">
@@ -204,7 +209,7 @@ function CommentBody({ comment }: { comment: ProjectComment }) {
         <span className="shrink-0 text-note text-faint">
           {timeAgo(comment.createdAt)}
         </span>
-        {comment.authorId === myId && (
+        {(local || comment.authorId === myId) && (
           <QuietButton
             className="ml-auto"
             onClick={() => {

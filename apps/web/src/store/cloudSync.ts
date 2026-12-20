@@ -112,6 +112,12 @@ export interface CloudSyncOptions {
    * (deleted, or they were removed from it), after the design was unlinked.
    */
   onLostAccess?: () => void
+  /**
+   * Called when the design has just become a new cloud project, before
+   * it's linked: the design's local comments are carried over then
+   * (store/comments.ts). Expected to handle its own errors.
+   */
+  onCreated?: (projectId: string) => Promise<void>
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
@@ -142,6 +148,7 @@ export function createCloudSync({
   onSaved,
   together = () => false,
   onLostAccess,
+  onCreated,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -320,6 +327,7 @@ export function createCloudSync({
       const taken = await picture(true)
       const project = await api.create(document, taken)
       await addVersion(project.id, document, 'manual', taken) // the first
+      await onCreated?.(project.id)
       setLink({
         projectId: project.id,
         userId: user,

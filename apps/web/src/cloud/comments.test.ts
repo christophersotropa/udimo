@@ -56,8 +56,10 @@ describe('listComments', () => {
 
 describe('addComment', () => {
   it('sends the project, element and trimmed text, never the author', async () => {
-    const { client, requests } = fakeServer({ status: 201, body: null })
-    await addComment(client, 'p1', 'n1', '  Bigger please \n')
+    const { client, requests } = fakeServer({ status: 201, body: { id: 'c9' } })
+    expect(await addComment(client, 'p1', 'n1', '  Bigger please \n')).toBe(
+      'c9',
+    )
     expect(requests[0].method).toBe('POST')
     expect(requests[0].body).toEqual({
       project_id: 'p1',
@@ -67,7 +69,7 @@ describe('addComment', () => {
   })
 
   it('sends the parent for a reply', async () => {
-    const { client, requests } = fakeServer({ status: 201, body: null })
+    const { client, requests } = fakeServer({ status: 201, body: { id: 'c9' } })
     await addComment(client, 'p1', 'n1', 'Done', 'c1')
     expect(requests[0].body).toMatchObject({ parent_id: 'c1' })
   })

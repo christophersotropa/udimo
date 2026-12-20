@@ -61,8 +61,8 @@ export async function listComments(
 
 /**
  * Adds a comment on an element, or a reply to a comment (then the
- * database pins it to the parent's element). The author is whoever is
- * signed in: the database fills that in.
+ * database pins it to the parent's element), and returns its id. The
+ * author is whoever is signed in: the database fills that in.
  */
 export async function addComment(
   client: SupabaseClient,
@@ -70,20 +70,25 @@ export async function addComment(
   nodeId: string,
   body: string,
   parentId: string | null = null,
-): Promise<void> {
+): Promise<string> {
   const text = body.trim()
   if (text === '') throw new CloudError('Write something first.')
   if (text.length > MAX_COMMENT_LENGTH)
     throw new CloudError(
       `Comments can be up to ${MAX_COMMENT_LENGTH} characters.`,
     )
-  const { error } = await client.from('project_comments').insert({
-    project_id: projectId,
-    node_id: nodeId,
-    body: text,
-    ...(parentId ? { parent_id: parentId } : {}),
-  })
+  const { data, error } = await client
+    .from('project_comments')
+    .insert({
+      project_id: projectId,
+      node_id: nodeId,
+      body: text,
+      ...(parentId ? { parent_id: parentId } : {}),
+    })
+    .select('id')
+    .single()
   if (error) throw new CloudError(`Couldn't add the comment. ${error.message}`)
+  return String(data.id)
 }
 
 /** Marks a thread resolved, or opens it again. */
