@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-20T03:56:34.551Z",
+        "reason": "agent: false positive. The page's styles load through src/landing/landing.ts, so the static scan sees 16px everywhere; rendered sizes are h1 59px, h2 54px, body 17px (checked in screenshots)"
+      }
+    ]
+  }
+}

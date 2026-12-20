@@ -4,10 +4,313 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg?v=blue" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Udimo</title>
+    <title>Udimo · Design Roblox UI visually</title>
+    <meta
+      name="description"
+      content="A free browser editor for Roblox UI. Design ScreenGuis with drag and drop and export them as real instances: an .rbxmx file or a Luau script."
+    />
+    <!-- The editor used to live at this address. Old links that carry
+         something for it (a share link, or a sign-in on its way back) are
+         sent on to /edit before anything is drawn. -->
+    <script>
+      if (
+        /[?&](share|code|error)=/.test(location.search) ||
+        /(^#|&)(error|access_token)=/.test(location.hash)
+      )
+        location.replace('/edit' + location.search + location.hash)
+    </script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="nav">
+      <a class="brand" href="/" aria-label="Udimo home">
+        <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+          <rect
+            x="2.5"
+            y="2.5"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+          />
+          <rect x="11" y="11" width="20" height="20" class="brand-fill" />
+        </svg>
+        Udimo
+      </a>
+      <nav aria-label="Sections">
+        <a href="#export">Export</a>
+        <a href="#logic">Logic</a>
+        <a href="#teams">Teams</a>
+        <a href="https://github.com/christophersotropa/udimo" rel="noreferrer"
+          >GitHub</a
+        >
+      </nav>
+      <a class="button small" href="/edit">Start designing</a>
+    </header>
+
+    <main id="main">
+      <!-- The hero. The section is taller than the window and its inside
+           sticks in place while you scroll through it; landing.ts turns that
+           scroll into --p (0 to 1), and landing.css uses --p to fold the
+           layers together. -->
+      <section class="hero" data-explode>
+        <div class="hero-pin">
+          <div class="hero-copy">
+            <h1>Design Roblox UI visually. Export the real instances.</h1>
+            <p class="lede">
+              Udimo is a drag-and-drop editor that exports true ScreenGuis: an
+              <span class="value">.rbxmx</span> file or a Luau script, ready for
+              StarterGui.
+            </p>
+            <div class="actions">
+              <a class="button" href="/edit">Start designing</a>
+              <span class="aside">Free. No account needed.</span>
+            </div>
+          </div>
+
+          <!-- The starter ShopGui (the design the editor opens with), one
+               layer per instance. Drawn at half size: a 1280 × 720 screen. -->
+          <div class="stage-box" aria-hidden="true">
+            <div class="stage">
+              <div class="stack">
+                <div class="layer screen" style="--i: 0"></div>
+                <div class="layer" style="--i: 1">
+                  <div class="gui-window"></div>
+                </div>
+                <div class="layer" style="--i: 2">
+                  <div class="gui-coins">Coins: 120</div>
+                  <div class="gui-title">Shop</div>
+                </div>
+                <div class="layer" style="--i: 3">
+                  <div class="gui-buy">Buy</div>
+                </div>
+              </div>
+              <p class="tag" style="--x: 509px; --y: 78px; --w: 46px">
+                <b>TextButton</b> BuyButton<br />
+                <span>Position {1, -24},{1, -24}</span>
+              </p>
+              <p class="tag" style="--x: 350px; --y: 129px; --w: 205px">
+                <b>TextLabel</b> Title<br />
+                <span>Size {1, 0},{0, 80}</span>
+              </p>
+              <p class="tag" style="--x: 528px; --y: 232px; --w: 27px">
+                <b>Frame</b> Window<br />
+                <span>Size {0.4, 0},{0.5, 0}</span>
+              </p>
+              <p class="tag" style="--x: 392px; --y: 408px; --w: 163px">
+                <b>ScreenGui</b> ShopGui<br />
+                <span>8 instances</span>
+              </p>
+              <p class="file">
+                <span class="value">ShopGui.rbxmx</span> · 8 instances, ready
+                for Studio
+              </p>
+            </div>
+          </div>
+          <p class="sr-only">
+            The starter shop design shown as its Roblox instances: a ScreenGui
+            named ShopGui, a Frame named Window, a TextLabel named Title, and a
+            TextButton named BuyButton.
+          </p>
+        </div>
+      </section>
+
+      <section class="band proof" id="export">
+        <div class="proof-copy" data-reveal>
+          <h2>What you design is what Studio gets.</h2>
+          <p>
+            Every export is checked, property by property, against files saved
+            from Roblox Studio itself. Nothing to rebuild by hand.
+          </p>
+          <p class="muted">
+            Download a model file, or copy a script that builds the same GUI
+            with <span class="value">Instance.new</span>.
+          </p>
+        </div>
+        <div class="code" data-reveal>
+          <div class="tabs" role="tablist" aria-label="Export format">
+            <button
+              role="tab"
+              id="tab-rbxmx"
+              aria-controls="panel-rbxmx"
+              aria-selected="true"
+            >
+              ShopGui.rbxmx
+            </button>
+            <button
+              role="tab"
+              id="tab-luau"
+              aria-controls="panel-luau"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              ShopGui.luau
+            </button>
+          </div>
+          <pre
+            role="tabpanel"
+            id="panel-rbxmx"
+            aria-labelledby="tab-rbxmx"
+            tabindex="0"
+          ><code data-language="xml">&lt;Item class="TextButton" referent="RBX6"&gt;
+  &lt;Properties&gt;
+    &lt;string name="Name"&gt;BuyButton&lt;/string&gt;
+    &lt;Vector2 name="AnchorPoint"&gt;&lt;X&gt;1&lt;/X&gt;&lt;Y&gt;1&lt;/Y&gt;&lt;/Vector2&gt;
+    &lt;UDim2 name="Position"&gt;&lt;XS&gt;1&lt;/XS&gt;&lt;XO&gt;-24&lt;/XO&gt;&lt;YS&gt;1&lt;/YS&gt;&lt;YO&gt;-24&lt;/YO&gt;&lt;/UDim2&gt;
+    &lt;UDim2 name="Size"&gt;&lt;XS&gt;0&lt;/XS&gt;&lt;XO&gt;200&lt;/XO&gt;&lt;YS&gt;0&lt;/YS&gt;&lt;YO&gt;64&lt;/YO&gt;&lt;/UDim2&gt;
+    &lt;string name="Text"&gt;Buy&lt;/string&gt;
+    &lt;float name="TextSize"&gt;32&lt;/float&gt;
+    &lt;!-- 22 more properties --&gt;
+  &lt;/Properties&gt;
+  &lt;Item class="UICorner" referent="RBX7"&gt;</code></pre>
+          <pre
+            role="tabpanel"
+            id="panel-luau"
+            aria-labelledby="tab-luau"
+            tabindex="0"
+            hidden
+          ><code data-language="luau">made[3] = make("TextButton", made[2], {
+	Name = "BuyButton",
+	AnchorPoint = Vector2.new(1, 1),
+	BackgroundColor3 = Color3.fromRGB(60, 190, 100),
+	Position = UDim2.new(1, -24, 1, -24),
+	Size = UDim2.new(0, 200, 0, 64),
+	Text = "Buy",
+	-- 22 more properties
+})</code></pre>
+        </div>
+        <p class="classes" data-reveal>
+          <span>Frame</span> <span>TextLabel</span> <span>TextButton</span>
+          <span>TextBox</span> <span>ImageLabel</span> <span>ImageButton</span>
+          <span>ScrollingFrame</span> <span>CanvasGroup</span>
+          <span>UICorner</span> <span>UIStroke</span> <span>UIGradient</span>
+          <span>UIPadding</span> <span>UIListLayout</span>
+          <span>UIGridLayout</span> <span>UIPageLayout</span>
+          <span>UIFlexItem</span> <span>UIScale</span>
+          <span>UIAspectRatioConstraint</span> <span>UISizeConstraint</span>
+          <span>UITextSizeConstraint</span>
+        </p>
+      </section>
+
+      <section class="band logic" id="logic">
+        <div class="logic-copy" data-reveal>
+          <h2>Make it do things, without scripting.</h2>
+          <p>
+            Wire events to actions in a node graph. It compiles to a LocalScript
+            you can read, and hover looks and keyframe animations export as
+            TweenService code.
+          </p>
+        </div>
+        <div class="graph" data-reveal aria-hidden="true">
+          <svg class="wires" viewBox="0 0 880 250" preserveAspectRatio="none">
+            <path d="M 236 62 C 290 62, 290 62, 344 62" />
+            <path d="M 580 62 C 620 62, 600 188, 644 188" />
+          </svg>
+          <div class="node event" style="left: 0%; top: 30px">
+            <b>Pressed</b>
+            <span>BuyButton</span>
+          </div>
+          <div class="node action" style="left: 39.1%; top: 30px">
+            <b>Tween</b>
+            <span>Window.Size</span>
+          </div>
+          <div class="node action" style="left: 73.2%; top: 156px">
+            <b>Set text</b>
+            <span>CoinCounter.Text</span>
+          </div>
+          <div class="timeline">
+            <span class="track">Window.Size</span>
+            <i></i><i></i><i></i>
+            <span class="playhead"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="band teams" id="teams">
+        <div class="teams-copy" data-reveal>
+          <h2>Design it together.</h2>
+          <p>
+            Bring your scripter and your artist into the same file. Cursors,
+            selections and edits show up as they happen.
+          </p>
+        </div>
+        <div class="room" data-reveal data-loop aria-hidden="true">
+          <div class="room-bar">
+            <span class="room-name">ShopGui</span>
+            <span class="faces">
+              <i class="face a">M</i><i class="face b">K</i
+              ><i class="face c">R</i>
+            </span>
+            <span class="room-share">Share</span>
+          </div>
+          <div class="room-canvas">
+            <div class="room-screen">
+              <div class="gui-coins">Coins: 120</div>
+              <div class="gui-window"></div>
+              <div class="gui-title">Shop</div>
+              <div class="gui-buy">Buy</div>
+              <span class="pick a"></span>
+              <span class="pick b"></span>
+              <span class="cursor a">
+                <svg viewBox="0 0 16 16" width="20" height="20">
+                  <path d="M2 1 L13 8 L8 9 L5.5 14 Z" />
+                </svg>
+                <em>Maya</em>
+              </span>
+              <span class="cursor b">
+                <svg viewBox="0 0 16 16" width="20" height="20">
+                  <path d="M2 1 L13 8 L8 9 L5.5 14 Z" />
+                </svg>
+                <em>Kev</em>
+              </span>
+              <span class="cursor c">
+                <svg viewBox="0 0 16 16" width="20" height="20">
+                  <path d="M2 1 L13 8 L8 9 L5.5 14 Z" />
+                </svg>
+                <em>Rin</em>
+              </span>
+            </div>
+          </div>
+        </div>
+        <ul class="facts" data-reveal>
+          <li>
+            <b>Live cursors and selections.</b> See who is working on what, in
+            their colour.
+          </li>
+          <li>
+            <b>Share links.</b> Anyone with the link can view a project and make
+            their own copy.
+          </li>
+          <li>
+            <b>Version history.</b> Step back through a project's last 50
+            versions.
+          </li>
+        </ul>
+      </section>
+
+      <section class="band close">
+        <h2 data-reveal>Free, open source, and yours to keep.</h2>
+        <p data-reveal>
+          Start without an account. Sign in later to save projects to the cloud,
+          or never.
+        </p>
+        <a class="button" href="/edit" data-reveal>Start designing</a>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Udimo is not affiliated with Roblox Corporation.</span>
+      <nav aria-label="Legal">
+        <a href="/privacy.html">Privacy</a>
+        <a href="/terms.html">Terms</a>
+        <a href="https://github.com/christophersotropa/udimo" rel="noreferrer"
+          >GitHub</a
+        >
+      </nav>
+    </footer>
+
+    <script type="module" src="/src/landing/landing.ts"></script>
   </body>
 </html>

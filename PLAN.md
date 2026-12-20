@@ -105,7 +105,9 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
 
 ### Phase 7 — Landing page and dashboard
 
-- Planned after Phase 6 (Dec 2026, owner's note)
+- Moved ahead of Phase 6 (Dec 2026, owner's note): the landing page and dashboard are built first, with placeholders for later features such as collaboration, revisited once those ship
+- The landing page lives at `/`; the editor moved to `/edit`. Old links to `/` that carry a share token or a sign-in are forwarded
+- The landing page shows collaboration as a working feature before Phase 6 ships (owner's decision, Dec 2026). Label it or ship it before the site is promoted
 - A landing page that explains Udimo and goes straight into the editor
 - A dashboard for signed-in users: recently opened projects, and "New project" from a set of examples
 - Guests can still skip both and use the editor without an account; the landing page says what an account adds
@@ -375,3 +377,14 @@ Phase 5 (see its decisions above). Numbering carries on from 73. Builds 80–82 
 | 81  | Images by asset ID, starts with research (on hold since build 46): show the real picture for an image's asset ID on the canvas, through a small server function if Roblox's API can't be called from the browser                                                      | `feat(canvas): show images by asset id`           |
 | 82  | Upload pictures to Roblox, starts with research: send a previewed picture to Roblox with the signed-in user's permission and put the new asset ID on the element                                                                                                      | `feat(cloud): upload images to roblox`            |
 | 83  | Account settings: see what's stored, download all your projects, delete your account and everything in it; privacy policy brought up to date                                                                                                                          | `feat(auth): account settings and deletion`       |
+
+## Sixth sprint: landing page and dashboard
+
+Phase 7, done before Phase 6 (see its notes above). Numbering carries on from 84.
+
+| #   | Build                                                                                                                                                                                                                                     | Commit                           |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| 84  | Landing page at `/`: the starter ShopGui pulled apart into its instances, folding together as you scroll; real export samples; logic, collaboration and a closing call to start. The editor moves to `/edit`, and old links are forwarded | `feat(landing): landing page`    |
+| 85  | Dashboard: recently opened projects (cloud projects when signed in, this device's design for guests), a new blank project, and what an account adds                                                                                       | `feat(dashboard): projects page` |
+| 86  | Templates: start a new project from a set of examples (Shop, Pet Inventory, and more)                                                                                                                                                     | `feat(dashboard): templates`     |
+| 87  | Placeholders pass: sign in and dashboard links on the landing page; spots held for collaboration and Roblox features in the dashboard                                                                                                     | `feat(landing): placeholders`    |

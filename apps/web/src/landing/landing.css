@@ -1,0 +1,993 @@
+/*
+  The landing page's styles (index.html). It shares the editor's colours
+  (theme.css) so the two feel like one product, but it is a page you read
+  and scroll, so it gets bigger type and its own layout.
+*/
+@import 'tailwindcss';
+@import '../theme.css';
+/* Source Sans is Roblox's default font. Regular draws the text inside the
+   example UI, as the editor's canvas does; Black is the headline face. */
+@import '@fontsource/source-sans-3/latin-400.css';
+@import '@fontsource/source-sans-3/latin-900.css';
+
+:root {
+  color-scheme: dark;
+  scrollbar-color: var(--color-hover) transparent;
+  --font-display: 'Source Sans 3', system-ui, sans-serif;
+  /* The page's side margin: at least 20px, growing so the content never
+     gets wider than 1180px. */
+  --gutter: max(20px, calc((100vw - 1180px) / 2));
+  /* One colour per collaborator in the "together" scene. */
+  --who-a: #e5809b;
+  --who-b: #4cb782;
+  --who-c: #9d86e9;
+  /* The easing every entrance uses: quick start, long soft landing. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+html {
+  background-color: var(--color-app);
+  color: var(--color-ink);
+  scroll-behavior: smooth;
+  /* Links to a section stop below the fixed top bar, not under it. */
+  scroll-padding-top: 72px;
+}
+body {
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+  overflow-x: clip;
+}
+::selection {
+  background-color: var(--color-accent-soft);
+}
+a {
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: clamp(2.1rem, 3.8vw, 3.4rem);
+  line-height: 1.02;
+}
+/* A value Roblox would accept (a file type, a UDim2, a class name) is set
+   in the monospace font, as in the editor. */
+.value {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--color-ink);
+}
+.muted {
+  color: var(--color-muted);
+}
+/* For screen readers only: on the page, but not drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: fixed;
+  left: 12px;
+  top: -60px;
+  z-index: 20;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background-color: var(--color-raised);
+}
+.skip:focus {
+  top: 12px;
+}
+
+/* The one strong button, as in the editor (Export). */
+.button {
+  display: inline-block;
+  padding: 14px 24px;
+  border-radius: 8px;
+  background-color: var(--color-accent-fill);
+  color: var(--color-accent-ink);
+  font-weight: 650;
+  font-size: 17px;
+  line-height: 1.2;
+  transition: background-color 150ms;
+}
+.button:hover {
+  background-color: var(--color-accent-fill-hover);
+}
+.button.small {
+  padding: 9px 15px;
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+/* ---------- Top bar ---------- */
+.nav {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: 64px;
+  padding-inline: var(--gutter);
+  background-color: var(--color-app);
+  font-size: 14px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font-weight: 650;
+  font-size: 17px;
+}
+.brand-fill {
+  fill: var(--color-accent-fill);
+}
+.nav nav {
+  display: flex;
+  gap: 26px;
+  color: var(--color-muted);
+}
+.nav nav a:hover,
+.foot a:hover {
+  color: var(--color-ink);
+}
+
+/* ---------- Hero ---------- */
+/* --p is how far you've scrolled through the hero, 0 to 1 (landing.ts).
+   --e is the opposite: how "exploded" the layers still are. */
+.hero {
+  --p: 0;
+  --e: calc(1 - var(--p));
+  height: 190svh;
+}
+.hero-pin {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  height: 100svh;
+  padding: 64px var(--gutter) 0;
+  overflow: clip;
+}
+h1 {
+  font-size: clamp(2.6rem, 4.2vw, 3.7rem);
+  line-height: 0.98;
+}
+.hero-copy {
+  position: relative;
+  z-index: 1; /* the words stay in front of the layers */
+}
+.lede {
+  max-width: 21em;
+  margin-top: 26px;
+  font-size: clamp(17px, 1.5vw, 20px);
+  color: var(--color-muted);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  margin-top: 34px;
+}
+.aside {
+  font-size: 15px;
+  color: var(--color-muted);
+}
+
+/* The stage is drawn at one fixed size (760 × 600) and shrunk as a whole
+   with --s on smaller windows, so the labels stay lined up with the layers.
+   stage-box reserves the shrunken size in the layout. */
+.stage-box {
+  --s: 1;
+  width: calc(760px * var(--s));
+  height: calc(600px * var(--s));
+  /* The stage's left edge is empty air around the tilted layers, so the
+     words may sit over it. */
+  margin-left: calc(-70px * var(--s));
+}
+.stage {
+  position: relative;
+  width: 760px;
+  height: 600px;
+  scale: var(--s);
+  transform-origin: 0 0;
+  perspective: 2400px;
+}
+/* The pile of layers: tilted back and turned while exploded, flat and
+   facing you once --e reaches 0. preserve-3d keeps each layer's own depth. */
+.stack {
+  --u: 10px; /* one unit of the example UI: a 64 × 36 unit screen */
+  position: absolute;
+  left: 40px;
+  top: 140px;
+  width: 640px;
+  height: 360px;
+  transform-style: preserve-3d;
+  transform: translateX(calc(20px * var(--p))) rotateX(calc(57deg * var(--e)))
+    rotateZ(calc(-35deg * var(--e)));
+}
+.layer {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(calc(var(--i) * 88px * var(--e)));
+}
+/* A faint dashed edge shows each floating layer is a whole screen-sized
+   sheet; it fades as the sheets come together. */
+.layer:not(.screen)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--color-faint);
+  opacity: calc(var(--e) * 0.7);
+}
+/* The game screen: the editor's checkerboard, at this scale. */
+.layer.screen,
+.room-screen {
+  background-color: var(--color-screen);
+  background-image: conic-gradient(
+    var(--color-screen-alt) 25%,
+    transparent 0 50%,
+    var(--color-screen-alt) 0 75%,
+    transparent 0
+  );
+  background-size: 16px 16px;
+}
+.layer.screen {
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+
+/* The example UI: the editor's starter ShopGui (app/sampleDocument.ts), with
+   the same sizes and colours, measured in --u so it can be drawn at any
+   scale. These colours are the design's own, not the page's theme. */
+.gui-coins,
+.gui-title,
+.gui-buy,
+.gui-window {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-weight: 400;
+  line-height: 1;
+}
+.gui-coins {
+  left: calc(1.2 * var(--u));
+  top: calc(1.2 * var(--u));
+  width: calc(13 * var(--u));
+  height: calc(3 * var(--u));
+  background-color: rgb(20 20 30 / 0.6);
+  color: rgb(255 215 80);
+  font-size: calc(1.4 * var(--u));
+}
+.gui-window {
+  left: calc(19.2 * var(--u));
+  top: calc(9 * var(--u));
+  width: calc(25.6 * var(--u));
+  height: calc(18 * var(--u));
+  border-radius: calc(0.8 * var(--u));
+  background-color: rgb(35 40 60);
+  box-shadow: 0 0 0 max(1px, calc(0.1 * var(--u))) rgb(255 255 255 / 0.3);
+}
+.gui-title {
+  left: calc(19.2 * var(--u));
+  top: calc(9 * var(--u));
+  width: calc(25.6 * var(--u));
+  height: calc(4 * var(--u));
+  color: #fff;
+  font-size: calc(2 * var(--u));
+}
+.gui-buy {
+  right: calc(20.4 * var(--u));
+  top: calc(22.6 * var(--u));
+  width: calc(10 * var(--u));
+  height: calc(3.2 * var(--u));
+  border-radius: calc(0.4 * var(--u));
+  background-color: rgb(60 190 100);
+  color: #fff;
+  font-size: calc(1.6 * var(--u));
+}
+
+/* The labels beside the layers. They fade out early in the scroll. */
+.tag {
+  position: absolute;
+  /* --x: where the label's line starts (on its layer); --w: the line's
+     length. The words begin 12px after the line ends. */
+  left: var(--x);
+  top: var(--y);
+  padding-left: calc(var(--w) + 12px);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-muted);
+  white-space: nowrap;
+  opacity: clamp(0, calc(1 - var(--p) * 3.2), 1);
+}
+.tag::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.7em;
+  width: var(--w);
+  border-top: 1px solid var(--color-faint);
+}
+.tag b {
+  font-weight: 650;
+  color: var(--color-ink);
+}
+.tag span {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+/* The caption under the finished design. It fades in late. */
+.file {
+  position: absolute;
+  left: 60px;
+  width: 640px;
+  top: 524px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--color-muted);
+  opacity: clamp(0, calc((var(--p) - 0.72) * 4), 1);
+}
+
+/* ---------- Sections ---------- */
+.band {
+  padding: clamp(88px, 11vw, 168px) var(--gutter);
+}
+.band p {
+  max-width: 34em;
+  text-wrap: pretty; /* no single word left alone on the last line */
+}
+.band h2 + p {
+  margin-top: 20px;
+}
+.band p + p {
+  margin-top: 14px;
+}
+
+/* Export: words on the left, the real file on the right. */
+.proof {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 48px 64px;
+  align-items: center;
+  padding-top: clamp(56px, 7vw, 96px);
+}
+.code {
+  border-radius: 12px;
+  background-color: var(--color-panel);
+  box-shadow: 0 0 0 1px var(--color-line);
+  overflow: clip;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+.tabs button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.tabs button:hover {
+  color: var(--color-ink);
+}
+.tabs button[aria-selected='true'] {
+  background-color: var(--color-hover);
+  color: var(--color-ink);
+}
+.code pre {
+  min-height: 21.5em;
+  padding: 20px 22px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.75;
+  tab-size: 2;
+  color: var(--color-ink);
+}
+.code pre:focus-visible {
+  outline-offset: -2px;
+}
+.code .tag-name {
+  color: var(--color-muted);
+}
+.code .string {
+  color: var(--color-code-string);
+}
+.code .number {
+  color: var(--color-code-number);
+}
+.code .comment {
+  color: var(--color-code-comment);
+}
+/* Every class Udimo can edit, as one quiet run of names. */
+.classes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  max-width: none !important;
+  padding-top: 28px;
+  border-top: 1px solid var(--color-line);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+/* Logic: a small node graph, on the panel colour to set it apart. */
+.logic {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  gap: 48px 72px;
+  align-items: center;
+  background-color: var(--color-panel);
+}
+.logic-copy {
+  grid-column: 2;
+  grid-row: 1;
+}
+.graph {
+  position: relative;
+  height: 320px;
+}
+.wires {
+  position: absolute;
+  inset: 0 0 auto 0;
+  width: 100%;
+  height: 250px;
+  fill: none;
+  stroke: var(--color-muted);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.node {
+  position: absolute;
+  width: 26.8%;
+  height: 64px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background-color: var(--color-raised);
+  box-shadow: 0 0 0 1px var(--color-line);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.node b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+/* The dot is the node's role, as in the editor: green starts a chain,
+   purple does something. */
+.node b::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--color-action);
+}
+.node.event b::before {
+  background-color: var(--color-event);
+}
+.node span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-muted);
+}
+/* A strip of the animation timeline: one track with three keyframes. */
+.timeline {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 44px;
+  border-radius: 8px;
+  background-color: var(--color-app);
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+.timeline::before {
+  content: '';
+  position: absolute;
+  inset: 50% 14px auto 150px;
+  border-top: 1px solid var(--color-line);
+}
+.timeline .track {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  translate: 0 -50%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-muted);
+}
+/* Keyframes are drawn as diamonds, as timelines draw them. */
+.timeline i {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-left: 150px;
+  translate: -50% -50%;
+  rotate: 45deg;
+  background-color: var(--color-accent);
+}
+.timeline i:nth-of-type(1) {
+  left: calc((100% - 164px) * 0.1);
+}
+.timeline i:nth-of-type(2) {
+  left: calc((100% - 164px) * 0.45);
+}
+.timeline i:nth-of-type(3) {
+  left: calc((100% - 164px) * 0.9);
+}
+.playhead {
+  position: absolute;
+  left: 150px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background-color: var(--color-ink);
+}
+
+/* Together: a strip of the editor with three people in it. */
+.teams {
+  display: grid;
+  gap: 48px;
+}
+.teams-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 20px 64px;
+  align-items: end;
+}
+.teams-copy p {
+  margin-top: 0 !important;
+}
+.room {
+  border-radius: 12px;
+  background-color: var(--color-panel);
+  box-shadow: 0 0 0 1px var(--color-line);
+  overflow: clip;
+}
+.room-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 46px;
+  padding-inline: 16px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+}
+.room-name {
+  margin-right: auto;
+  font-weight: 650;
+}
+.faces {
+  display: flex;
+}
+.face {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px var(--color-panel);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-app);
+}
+.a {
+  --who: var(--who-a);
+}
+.b {
+  --who: var(--who-b);
+}
+.c {
+  --who: var(--who-c);
+}
+.face {
+  background-color: var(--who);
+}
+.room-share {
+  padding: 5px 11px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  color: var(--color-muted);
+}
+/* container-type lets the screen inside measure itself against this box's
+   width (the cqw unit), so the example UI scales with the page. */
+.room-canvas {
+  container-type: inline-size;
+  padding-block: clamp(20px, 4vw, 48px);
+  background-color: var(--color-app);
+}
+.room-screen {
+  --u: calc(62cqw / 64);
+  position: relative;
+  width: calc(64 * var(--u));
+  height: calc(36 * var(--u));
+  margin-inline: auto;
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+/* A collaborator's selection: an outline in their colour. */
+.pick {
+  position: absolute;
+  outline: 2px solid var(--who);
+  outline-offset: 2px;
+}
+.pick.a {
+  right: calc(20.4 * var(--u));
+  top: calc(22.6 * var(--u));
+  width: calc(10 * var(--u));
+  height: calc(3.2 * var(--u));
+}
+.pick.b {
+  left: calc(1.2 * var(--u));
+  top: calc(1.2 * var(--u));
+  width: calc(13 * var(--u));
+  height: calc(3 * var(--u));
+}
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+}
+/* The name flag that follows a collaborator's pointer. */
+.cursor em {
+  margin: 15px 0 0 -3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--who);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--color-app);
+}
+.cursor svg {
+  fill: var(--who);
+  stroke: var(--color-app);
+  stroke-width: 1;
+}
+.cursor.a {
+  translate: calc(33 * var(--u)) calc(25.4 * var(--u));
+}
+.cursor.b {
+  translate: calc(14.6 * var(--u)) calc(3.4 * var(--u));
+}
+.cursor.c {
+  translate: calc(47 * var(--u)) calc(12 * var(--u));
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 48px;
+  font-size: 15px;
+  color: var(--color-muted);
+}
+.facts b {
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
+/* The close: the page's one field of the accent blue. */
+.close {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+  background-color: var(--color-accent-fill);
+  color: var(--color-accent-ink);
+  text-align: center;
+}
+.close h2 {
+  max-width: 14em;
+  font-size: clamp(2.4rem, 5vw, 4.5rem);
+}
+.close p {
+  margin-top: 0 !important;
+  /* White, slightly see-through, so it tints from the blue under it. */
+  color: rgb(255 255 255 / 0.86);
+  text-wrap: balance;
+}
+.close .button {
+  margin-top: 10px;
+  background-color: var(--color-app);
+}
+.close .button:hover {
+  background-color: var(--color-raised);
+}
+.close :focus-visible {
+  outline-color: #fff;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  justify-content: space-between;
+  padding: 28px var(--gutter);
+  font-size: 13px;
+  color: var(--color-muted);
+}
+.foot nav {
+  display: flex;
+  gap: 22px;
+}
+
+/* ---------- Motion ---------- */
+/* Everything below only applies when the script is running (the "js" class,
+   landing.ts) and you haven't asked your system for less animation. Without
+   either, the page simply shows everything, still. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Words fade in; the larger pieces each arrive in their own way. */
+  .js [data-reveal] {
+    opacity: 0;
+    transition: opacity 700ms var(--ease-out);
+  }
+  .js [data-reveal].in {
+    opacity: 1;
+  }
+  /* The code panel is uncovered from the top, like a file being printed. */
+  .js .code[data-reveal] {
+    opacity: 1;
+    clip-path: inset(0 0 100% 0 round 12px);
+    transition: clip-path 900ms var(--ease-out);
+  }
+  .js .code[data-reveal].in {
+    clip-path: inset(0 0 0 0 round 12px);
+  }
+  /* The graph's wires draw themselves from event to action. pathLength
+     isn't set, so the dash is simply longer than either wire. */
+  .js .graph[data-reveal] {
+    opacity: 1;
+  }
+  .js .graph .wires path {
+    stroke-dasharray: 400;
+    stroke-dashoffset: 400;
+    transition: stroke-dashoffset 900ms var(--ease-out) 250ms;
+  }
+  .js .graph .wires path + path {
+    transition-delay: 700ms;
+  }
+  .js .graph.in .wires path {
+    stroke-dashoffset: 0;
+  }
+  .js .graph .node {
+    opacity: 0;
+    transition: opacity 500ms var(--ease-out);
+  }
+  .js .graph .node:nth-of-type(2) {
+    transition-delay: 450ms;
+  }
+  .js .graph .node:nth-of-type(3) {
+    transition-delay: 950ms;
+  }
+  .js .graph.in .node {
+    opacity: 1;
+  }
+  /* The playhead crosses the timeline once. */
+  .js .graph.in .playhead {
+    animation: play 2600ms 1200ms var(--ease-out) both;
+  }
+  /* The room: three people at work. The loops only run while the room is
+     on screen (the "playing" class, landing.ts). Maya drags the Buy
+     button's left edge wider and back; the button, her outline and her
+     cursor share one clock so they move as one. */
+  .room .gui-buy,
+  .room .pick.a,
+  .room .cursor {
+    animation-duration: 7s;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+    animation-iteration-count: infinite;
+    animation-play-state: paused;
+  }
+  .room.playing .gui-buy,
+  .room.playing .pick.a,
+  .room.playing .cursor {
+    animation-play-state: running;
+  }
+  .room .gui-buy,
+  .room .pick.a {
+    animation-name: widen;
+  }
+  .room .cursor.a {
+    animation-name: drag;
+  }
+  .room .cursor.b {
+    animation-name: drift-b;
+    animation-duration: 9s;
+  }
+  .room .cursor.c {
+    animation-name: drift-c;
+    animation-duration: 11s;
+  }
+}
+@keyframes play {
+  from {
+    left: 150px;
+  }
+  to {
+    left: calc(100% - 14px);
+  }
+}
+@keyframes widen {
+  0%,
+  22%,
+  92%,
+  100% {
+    width: calc(10 * var(--u));
+  }
+  46%,
+  68% {
+    width: calc(13.6 * var(--u));
+  }
+}
+@keyframes drag {
+  0%,
+  22%,
+  92%,
+  100% {
+    translate: calc(33 * var(--u)) calc(25.4 * var(--u));
+  }
+  46%,
+  68% {
+    translate: calc(29.4 * var(--u)) calc(25.4 * var(--u));
+  }
+}
+@keyframes drift-b {
+  0%,
+  100% {
+    translate: calc(14.6 * var(--u)) calc(3.4 * var(--u));
+  }
+  50% {
+    translate: calc(17 * var(--u)) calc(5.6 * var(--u));
+  }
+}
+@keyframes drift-c {
+  0%,
+  100% {
+    translate: calc(47 * var(--u)) calc(12 * var(--u));
+  }
+  40% {
+    translate: calc(38 * var(--u)) calc(15 * var(--u));
+  }
+  70% {
+    translate: calc(41 * var(--u)) calc(21 * var(--u));
+  }
+}
+/* Asked for less animation: the hero doesn't pin or fold, it just sits
+   exploded at the top like any other section. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hero {
+    height: auto;
+  }
+  .hero-pin {
+    position: static;
+    height: auto;
+    min-height: 100svh;
+  }
+}
+
+/* ---------- Smaller windows ---------- */
+@media (max-width: 1320px) {
+  .stage-box {
+    --s: 0.82;
+  }
+}
+@media (max-width: 1100px) {
+  .stage-box {
+    --s: 0.66;
+  }
+}
+/* Tablets and phones: one column, the layers under the words. */
+@media (max-width: 860px) {
+  .nav nav {
+    display: none;
+  }
+  .hero {
+    height: 170svh;
+  }
+  .hero-pin {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    justify-items: start;
+    gap: 8px;
+  }
+  .stage-box {
+    --s: 0.8;
+    justify-self: center;
+    margin-left: 0;
+  }
+  .lede {
+    margin-top: 16px;
+  }
+  .actions {
+    margin-top: 20px;
+  }
+  .proof,
+  .logic,
+  .teams-copy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .logic-copy {
+    grid-column: 1;
+  }
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Phones: the graph's nodes stack, joined by a short line, since the
+   curved wires need the width. */
+@media (max-width: 640px) {
+  .stage-box {
+    --s: 0.45;
+  }
+  .room-screen {
+    --u: calc(90cqw / 64);
+  }
+  .graph {
+    display: grid;
+    gap: 22px;
+    height: auto;
+  }
+  .wires {
+    display: none;
+  }
+  .node {
+    position: relative;
+    left: auto !important;
+    top: auto !important;
+    width: 100%;
+    overflow: visible;
+  }
+  .node + .node::before {
+    content: '';
+    position: absolute;
+    left: 22px;
+    bottom: 100%;
+    width: 2px;
+    height: 22px;
+    background-color: var(--color-muted);
+  }
+  .timeline {
+    position: relative;
+  }
+}
