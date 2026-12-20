@@ -439,7 +439,7 @@ function SignInRow() {
       className="mt-8 flex scroll-mt-6 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-5"
     >
       <p className="mr-auto text-body text-muted">
-        Sign in to save projects to the cloud and open them anywhere.
+        Sign in to save projects to the cloud and edit them together.
       </p>
       <div className="flex gap-2">
         {PROVIDERS.map((provider) => {
