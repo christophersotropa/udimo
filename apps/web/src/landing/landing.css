@@ -933,10 +933,61 @@ h1 {
 }
 
 /* ---------- Motion ---------- */
+/* --gap is registered as a length so the browser can animate it smoothly
+   (an unregistered custom property can only jump from one value to the
+   next). The load-in below uses that to lift the layers apart. */
+@property --gap {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* Everything below only applies when the script is running (the "js" class,
    landing.ts) and you haven't asked your system for less animation. Without
    either, the page simply shows everything, still. */
 @media (prefers-reduced-motion: no-preference) {
+  /* On load, once: the top bar and the words ease in one after another,
+     then the shop arrives lying flat and its layers lift apart into the
+     exploded view. "backwards" applies the starting frame during each
+     delay and lets go when the animation ends, so the scroll effect
+     (which also sets opacity and the layers' depth) takes over cleanly. */
+  .nav {
+    animation: fade-in 600ms var(--ease-out) backwards;
+  }
+  .hero-copy > * {
+    animation: rise-in 800ms var(--ease-out) backwards;
+  }
+  .hero-copy > :nth-child(2) {
+    animation-delay: 90ms;
+  }
+  .hero-copy > :nth-child(3) {
+    animation-delay: 180ms;
+  }
+  .stage-box {
+    animation: fade-in 900ms var(--ease-out) 150ms backwards;
+  }
+  .stack {
+    animation: lift 1400ms var(--ease-out) 250ms backwards;
+  }
+  .stage .tag {
+    animation: tag-in 700ms var(--ease-out) backwards;
+  }
+  .stage .tag:nth-of-type(1) {
+    animation-delay: 900ms;
+  }
+  .stage .tag:nth-of-type(2) {
+    animation-delay: 980ms;
+  }
+  .stage .tag:nth-of-type(3) {
+    animation-delay: 1060ms;
+  }
+  .stage .tag:nth-of-type(4) {
+    animation-delay: 1140ms;
+  }
+  .stage .tag:nth-of-type(5) {
+    animation-delay: 1220ms;
+  }
+
   /* Words fade in; the larger pieces each arrive in their own way. */
   .js [data-reveal] {
     opacity: 0;
@@ -1016,6 +1067,30 @@ h1 {
   .room .cursor.c {
     animation-name: drift-c;
     animation-duration: 11s;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+    filter: blur(4px);
+  }
+}
+@keyframes lift {
+  from {
+    --gap: 0px;
+  }
+}
+/* The labels slide in along their leader lines. */
+@keyframes tag-in {
+  from {
+    opacity: 0;
+    translate: -10px 0;
   }
 }
 @keyframes play {
