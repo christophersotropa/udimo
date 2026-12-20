@@ -5,8 +5,9 @@ import { AccountDialog } from './AccountDialog.tsx'
 import { ChevronDownIcon } from '../panels/icons.tsx'
 import { MenuItem, MenuSeparator, Popover } from '../ui/Popover.tsx'
 
-// The privacy policy, a plain page in public/ (served as /privacy.html).
+// The privacy policy and terms of service, plain pages in public/.
 const PRIVACY_URL = '/privacy.html'
+const TERMS_URL = '/terms.html'
 
 // The account button, just left of Export. Signed out, it's a quiet
 // "Sign in" whose menu offers Roblox, GitHub and Google, with one line
@@ -186,18 +187,33 @@ function SignedInMenu({
   )
 }
 
-// Opens in a new tab, so the editor (and your work) stays where it is.
+// The privacy policy and terms, in one row. They open in a new tab, so the
+// editor (and your work) stays where it is.
 function PrivacyLink() {
+  const link =
+    'rounded-sm text-note text-muted underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-none'
   return (
-    <a
-      href={PRIVACY_URL}
-      target="_blank"
-      rel="noreferrer"
-      role="menuitem"
-      className="block px-3 py-1 text-note text-muted underline-offset-2 hover:bg-hover hover:text-ink hover:underline focus-visible:bg-hover focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset"
-    >
-      Privacy policy
-    </a>
+    <p className="flex gap-1.5 px-3 py-1 text-note text-faint">
+      <a
+        href={PRIVACY_URL}
+        target="_blank"
+        rel="noreferrer"
+        role="menuitem"
+        className={link}
+      >
+        Privacy
+      </a>
+      ·
+      <a
+        href={TERMS_URL}
+        target="_blank"
+        rel="noreferrer"
+        role="menuitem"
+        className={link}
+      >
+        Terms
+      </a>
+    </p>
   )
 }
 
