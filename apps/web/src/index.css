@@ -76,11 +76,6 @@ textarea {
   outline-offset: 2px;
 }
 
-/* Native <dialog>: the dimmed layer behind it. */
-dialog::backdrop {
-  background: rgb(0 0 0 / 0.6);
-}
-
 /* The logic graph (editor/logic/LogicEditor.tsx): React Flow drawn with the
    editor's tokens. React Flow reads these --xy-* variables; its own styles
    sit in a CSS layer, so these win without !important. */

@@ -1,5 +1,4 @@
-import { createPetInventoryDocument } from '../../app/petInventory.ts'
-import { createSampleDocument } from '../../app/sampleDocument.ts'
+import { TEMPLATES } from '../../app/templates/index.ts'
 import { createEmptyDocument } from '../../model/document.ts'
 import { DEVICES, type DeviceId } from '../../model/screen.ts'
 import { accountsAvailable } from '../../lib/supabase.ts'
@@ -87,16 +86,12 @@ export const MENUS: Menu[] = [
         run: () => startFrom(createEmptyDocument),
         enabled: notViewing,
       },
-      {
-        label: 'New from Shop example',
-        run: () => startFrom(createSampleDocument),
+      // One entry per template (app/templates/index.ts).
+      ...TEMPLATES.map((template): MenuEntry => ({
+        label: `New from ${template.name}`,
+        run: () => startFrom(template.make),
         enabled: notViewing,
-      },
-      {
-        label: 'New from Pet Inventory example',
-        run: () => startFrom(createPetInventoryDocument),
-        enabled: notViewing,
-      },
+      })),
       'separator',
       {
         label: 'Open project…',

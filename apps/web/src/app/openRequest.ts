@@ -3,6 +3,7 @@ import { createEmptyDocument } from '../model/document.ts'
 import { useAuthStore, whenAuthKnown } from '../store/authStore.ts'
 import { cloud } from '../store/cloud.ts'
 import { useDocumentStore } from '../store/documentStore.ts'
+import { findTemplate } from './templates/index.ts'
 import {
   type EditorRequest,
   readEditorRequest,
@@ -27,10 +28,16 @@ export function openRequestFromAddress() {
 }
 
 function openRequest(request: EditorRequest) {
-  if (request.kind === 'blank') {
+  if (request.kind === 'blank' || request.kind === 'template') {
+    const make =
+      request.kind === 'blank'
+        ? createEmptyDocument
+        : findTemplate(request.id)?.make
+    // A template id nobody knows (a mistyped address): open as usual.
+    if (!make) return
     // A new design is no longer the old cloud project (as File › New does).
     cloud?.unlink()
-    useDocumentStore.getState().loadDocument(createEmptyDocument())
+    useDocumentStore.getState().loadDocument(make())
     // Signed in, a new project is a cloud project from the start, so it's
     // on the dashboard next time.
     whenAuthKnown(() => {

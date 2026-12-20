@@ -4,7 +4,7 @@ import { documentToLuau } from '../export/luau.ts'
 import { documentToRbxmx } from '../export/rbxmx.ts'
 // "?raw" makes Vite load the page as a string (as the export tests do).
 import page from '../../index.html?raw'
-import { createShopDemo, DEMO_ITEMS } from './demoDocument.ts'
+import { createShopDemo, DEMO_ITEMS } from '../app/templates/shop.ts'
 
 // The landing page (index.html) draws the demo shop by hand and prints
 // facts about it. These tests hold the page to the real document: if either
@@ -30,7 +30,7 @@ describe('the landing page demo', () => {
   const instances = countInstances(exportTree(doc))
 
   it('prints the real instance count', () => {
-    expect(instances).toBe(57)
+    expect(instances).toBe(58)
     // Twice: on the ScreenGui's label and under the finished design.
     expect(page.split(`${instances} instances`).length - 1).toBe(2)
   })
