@@ -8,7 +8,14 @@ describe('countStored', () => {
       body: null,
       headers: { 'Content-Range': '*/3' },
     })
-    expect(await countStored(client)).toEqual({ projects: 3, versions: 3 })
+    expect(await countStored(client, 'me')).toEqual({
+      projects: 3,
+      versions: 3,
+    })
+    // Only what's yours: not projects shared with you.
+    expect(
+      requests.every((r) => r.url.searchParams.get('owner_id') === 'eq.me'),
+    ).toBe(true)
     expect(requests.map((r) => r.url.pathname).sort()).toEqual([
       '/rest/v1/project_versions',
       '/rest/v1/projects',
@@ -20,7 +27,7 @@ describe('countStored', () => {
 describe('exportProjects', () => {
   it('writes every project with its design, as JSON', async () => {
     const project = { format: 'udimo', version: 1, document: {} }
-    const { client } = fakeServer({
+    const { client, requests } = fakeServer({
       body: [
         {
           name: 'ShopGui',
@@ -50,6 +57,8 @@ describe('exportProjects', () => {
         },
       ],
     })
+    // Only your own projects, not ones shared with you.
+    expect(requests[0].url.searchParams.get('owner_id')).toBe('eq.me')
   })
 })
 

@@ -1,32 +1,31 @@
 import { useEffect, useState } from 'react'
 import {
-  CloudError,
   type CloudProjectListItem,
   deleteProject,
   listProjects,
 } from '../../cloud/projects.ts'
 import { supabase } from '../../lib/supabase.ts'
 import {
-  disableShare,
-  enableShare,
-  getShareToken,
-  shareUrl,
-} from '../../cloud/sharing.ts'
-import {
   listVersions,
   type ProjectVersion,
   VERSION_LABELS,
 } from '../../cloud/versions.ts'
 import { formatWhen, timeAgo } from '../../lib/timeAgo.ts'
+import { useAuthStore } from '../../store/authStore.ts'
 import { cloud, useCloud, useCloudDialogs } from '../../store/cloud.ts'
 import { confirmReplace } from '../panels/confirmReplace.ts'
 import { CloseIcon } from '../panels/icons.tsx'
 import { Button, IconButton } from '../ui/Button.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
+import { InviteDialog } from './InviteDialog.tsx'
+import { messageOf } from './messageOf.ts'
+import { Header } from './parts.tsx'
+import { Share } from './Share.tsx'
 
 // The cloud dialogs: Open from cloud (your projects), Version history,
-// Share, and the choice shown when a project was changed somewhere else. Mounted once, in the
-// top bar; which one shows lives in useCloudDialogs (store/cloud.ts).
+// Share (Share.tsx), and the choice shown when a project was changed
+// somewhere else. Mounted once, in the top bar; which one shows lives in
+// useCloudDialogs (store/cloud.ts).
 export function CloudDialogs() {
   const open = useCloudDialogs((state) => state.open)
   const show = useCloudDialogs((state) => state.show)
@@ -65,24 +64,18 @@ export function CloudDialogs() {
       >
         <Share onClose={() => show(null)} />
       </Dialog>
+      {/* An invite link that needs a sign-in, or didn't work. */}
+      <InviteDialog />
     </>
   )
 }
 
-function Header({ title, onClose }: { title: string; onClose: () => void }) {
-  return (
-    <div className="flex items-center justify-between border-b border-line py-2.5 pr-3 pl-5">
-      <h2 className="text-title font-semibold">{title}</h2>
-      <IconButton label="Close" onClick={onClose}>
-        <CloseIcon size={14} />
-      </IconButton>
-    </div>
-  )
-}
-
-// Your cloud projects, newest first. Click one to open it.
+// Your cloud projects and the ones shared with you, newest first. Click
+// one to open it. Only your own can be deleted here (leaving a shared one
+// is on the dashboard).
 function ProjectList({ onClose }: { onClose: () => void }) {
   const openId = useCloud((state) => state.link?.projectId)
+  const userId = useAuthStore((state) => state.account?.id)
   const [projects, setProjects] = useState<CloudProjectListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -163,6 +156,7 @@ function ProjectList({ onClose }: { onClose: () => void }) {
                   {project.name}
                 </span>
                 <span className="shrink-0 text-note text-muted">
+                  {project.ownerId !== userId && 'Shared · '}
                   {project.id === openId
                     ? 'Open now'
                     : timeAgo(project.updatedAt)}
@@ -171,8 +165,12 @@ function ProjectList({ onClose }: { onClose: () => void }) {
               <IconButton
                 label={`Delete ${project.name}`}
                 onClick={() => void remove(project)}
-                disabled={busy}
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                disabled={busy || project.ownerId !== userId}
+                className={
+                  project.ownerId !== userId
+                    ? 'invisible'
+                    : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                }
               >
                 <CloseIcon size={12} />
               </IconButton>
@@ -292,109 +290,6 @@ function History({ onClose }: { onClose: () => void }) {
   )
 }
 
-// A read-only link to the open project: make it, copy it, turn it off.
-function Share({ onClose }: { onClose: () => void }) {
-  const projectId = useCloud((state) => state.link?.projectId)
-  // undefined while checking; null when the project isn't shared.
-  const [token, setToken] = useState<string | null | undefined>(undefined)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    if (!supabase || !projectId) return
-    let current = true
-    getShareToken(supabase, projectId)
-      .then((found) => current && setToken(found))
-      .catch((thrown) => current && setError(messageOf(thrown)))
-    return () => {
-      current = false
-    }
-  }, [projectId])
-
-  async function run(action: () => Promise<string | null>) {
-    setBusy(true)
-    setError(null)
-    try {
-      setToken(await action())
-      setCopied(false)
-    } catch (thrown) {
-      setError(messageOf(thrown))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const link = token ? shareUrl(token, window.location) : null
-  async function copy() {
-    if (!link) return
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopied(true)
-    } catch {
-      setError('Couldn’t copy. Select the link and copy it yourself.')
-    }
-  }
-
-  return (
-    <div className="flex flex-col">
-      <Header title="Share" onClose={onClose} />
-      <div className="flex flex-col gap-3 px-5 py-4">
-        <p className="text-body text-muted">
-          Anyone with the link can view this project, but not change it.
-        </p>
-        {error && (
-          <p role="alert" className="text-body text-danger">
-            {error}
-          </p>
-        )}
-        {token === undefined && !error && (
-          <p className="text-body text-muted">Checking…</p>
-        )}
-        {link && (
-          <div className="flex gap-2">
-            <input
-              readOnly
-              value={link}
-              aria-label="Share link"
-              onFocus={(event) => event.currentTarget.select()}
-              className="h-7 min-w-0 flex-1 rounded bg-app px-2 font-mono text-note text-ink ring-1 ring-line focus:ring-accent focus:outline-none"
-            />
-            <Button onClick={() => void copy()}>
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-          </div>
-        )}
-        <div className="flex justify-end">
-          {token === null && (
-            <Button
-              variant="primary"
-              disabled={busy || !projectId}
-              onClick={() => void run(() => enableShare(supabase!, projectId!))}
-            >
-              Create link
-            </Button>
-          )}
-          {token && (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await disableShare(supabase!, projectId!)
-                  return null
-                })
-              }
-            >
-              Turn off link
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // A project's picture, or an empty box of the same size before it has one
 // (saved before pictures existed, or only ever saved from the Logic side).
 function Thumbnail({ src }: { src: string | null }) {
@@ -459,9 +354,4 @@ function ConflictChoice({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   )
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof CloudError) return error.message
-  return 'Couldn’t reach the cloud. Check your connection.'
 }

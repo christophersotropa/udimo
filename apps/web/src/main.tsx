@@ -47,6 +47,7 @@ import { fontCss } from './model/fonts.ts'
 import { setTextMetrics } from './model/textMetrics.ts'
 import { openLocalDesign, openSharedLink } from './app/shareLink.ts'
 import { openRequestFromAddress } from './app/openRequest.ts'
+import { openInviteFromAddress } from './app/inviteLink.ts'
 import { readShareToken } from './cloud/sharing.ts'
 import { accountsAvailable } from './lib/supabase.ts'
 import { getBrowserStorage } from './store/autosave.ts'
@@ -79,6 +80,8 @@ else {
   openLocalDesign()
   // Opened from the dashboard: a cloud project, or a new blank design.
   openRequestFromAddress()
+  // Opened from an invite link: join that project and open it.
+  if (accountsAvailable) openInviteFromAddress()
 }
 const storage = getBrowserStorage()
 

@@ -3,7 +3,8 @@ import { Button } from '../editor/ui/Button.tsx'
 import { Dialog } from '../editor/ui/Dialog.tsx'
 
 // Deleting a project from the dashboard, in two steps: a right-click menu
-// on its card with one entry (Delete), then a dialog that asks first.
+// on its card with one entry (Delete), then a dialog that asks first. For
+// a project someone shared with you, the same two steps say Leave instead.
 // Dashboard.tsx owns what gets deleted; these two only draw and ask.
 
 /** Where a card's menu was opened, in window pixels. */
@@ -16,10 +17,13 @@ export interface MenuPoint {
 // or the window changing, like the editor's own (menus/ContextMenu.tsx).
 export function CardMenu({
   at,
+  action = 'Delete',
   onDelete,
   onClose,
 }: {
   at: MenuPoint
+  /** The entry's word: Delete, or Leave for a shared project. */
+  action?: string
   onDelete: () => void
   onClose: () => void
 }) {
@@ -71,7 +75,7 @@ export function CardMenu({
         onClick={onDelete}
         className="flex h-6 w-full items-center px-3 text-left text-body text-danger hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
       >
-        Delete
+        {action}
       </button>
     </div>
   )
@@ -81,12 +85,15 @@ export function CardMenu({
 // runs the buttons wait, and if it fails its message is shown here.
 export function DeleteDialog({
   name,
+  action = 'Delete',
   note,
   onConfirm,
   onClose,
 }: {
   /** The project's name, or null when the dialog is closed. */
   name: string | null
+  /** The verb asked about: Delete, or Leave for a shared project. */
+  action?: 'Delete' | 'Leave'
   /** One line on what is lost. */
   note: string
   onConfirm: () => Promise<void>
@@ -109,7 +116,7 @@ export function DeleteDialog({
       setError(
         thrown instanceof Error
           ? thrown.message
-          : 'Couldn’t delete it. Check your connection.',
+          : 'That didn’t work. Check your connection.',
       )
     } finally {
       setBusy(false)
@@ -120,12 +127,12 @@ export function DeleteDialog({
     <Dialog
       open={name !== null}
       onClose={close}
-      label="Delete project"
+      label={`${action} project`}
       width="w-[380px]"
     >
       <div className="p-5">
         <h2 className="text-title font-semibold break-words">
-          Delete “{name}”?
+          {action} “{name}”?
         </h2>
         <p className="mt-2 text-body text-muted">{note}</p>
         {error && (
@@ -142,7 +149,7 @@ export function DeleteDialog({
             onClick={() => void confirm()}
             disabled={busy}
           >
-            {busy ? 'Deleting…' : 'Delete'}
+            {busy ? (action === 'Leave' ? 'Leaving…' : 'Deleting…') : action}
           </Button>
         </div>
       </div>

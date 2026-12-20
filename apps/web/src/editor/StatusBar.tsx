@@ -133,7 +133,7 @@ export function StatusBar() {
   )
 }
 
-// For a cloud project whose owner is signed in, where the work is saved
+// For a cloud project whose user is signed in, where the work is saved
 // is the cloud: say how that's going. Otherwise, local autosave's note
 // (`fallback`). A failed save retries on click; a conflict reopens the
 // choice. Local autosave carries on underneath either way.
@@ -142,7 +142,7 @@ function CloudNote({ fallback }: { fallback: ReactNode }) {
   const link = useCloud((state) => state.link)
   const status = useCloud((state) => state.status)
   const error = useCloud((state) => state.error)
-  if (!link || !userId || link.ownerId !== userId) return fallback
+  if (!link || !userId || link.userId !== userId) return fallback
 
   if (status === 'failed') {
     return (

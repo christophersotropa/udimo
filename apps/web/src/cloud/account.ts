@@ -11,14 +11,21 @@ export interface StoredCounts {
   versions: number
 }
 
-/** How many cloud projects and versions you have. */
+/**
+ * How many cloud projects you own and versions you saved. Projects shared
+ * with you are someone else's, so `owner_id` leaves them out.
+ */
 export async function countStored(
   client: SupabaseClient,
+  userId: string,
 ): Promise<StoredCounts> {
   // head: true asks only for the count, not the rows themselves.
   const [projects, versions] = await Promise.all(
     ['projects', 'project_versions'].map((table) =>
-      client.from(table).select('id', { count: 'exact', head: true }),
+      client
+        .from(table)
+        .select('id', { count: 'exact', head: true })
+        .eq('owner_id', userId),
     ),
   )
   const error = projects.error ?? versions.error
@@ -39,6 +46,8 @@ export async function exportProjects(
   const { data, error } = await client
     .from('projects')
     .select('name, created_at, updated_at, share_token, document')
+    // Your own projects, not the ones shared with you.
+    .eq('owner_id', account.id)
     .order('updated_at', { ascending: false })
   if (error)
     throw new CloudError(`Couldn't download your projects. ${error.message}`)
