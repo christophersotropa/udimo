@@ -390,7 +390,13 @@ function messageOf(error: unknown): string {
   return 'Couldn’t reach the cloud. Check your connection.'
 }
 
-function readLink(storage: CloudSyncOptions['storage']): CloudLink | null {
+/**
+ * The cloud link saved in this browser, or null. Exported for the dashboard,
+ * which shows whether this device's design is a cloud project.
+ */
+export function readLink(
+  storage: Pick<Storage, 'getItem'> | null | undefined,
+): CloudLink | null {
   try {
     const text = storage?.getItem(CLOUD_LINK_KEY)
     if (!text) return null

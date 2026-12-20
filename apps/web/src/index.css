@@ -4,21 +4,6 @@
 /* The colours, text sizes and fonts every page shares (theme.css). */
 @import './theme.css';
 
-/* The game screen's background: a checkerboard, the usual way design tools
-   show "nothing here yet" (the game world goes behind your UI). It's on the
-   unscaled box around the screen (Canvas.tsx), so the tile is always a
-   whole number of screen pixels: 16 px, squares of 8. */
-.screen-checker {
-  background-color: var(--color-screen);
-  background-image: conic-gradient(
-    var(--color-screen-alt) 25%,
-    transparent 0 50%,
-    var(--color-screen-alt) 0 75%,
-    transparent 0
-  );
-  background-size: 16px 16px;
-}
-
 /* The page itself never scrolls: the app is exactly the window's height
    (App.tsx), and only the panels scroll inside it. overscroll-behavior
    stops the Mac "rubber band" bounce at the end of a scroll, which pulled

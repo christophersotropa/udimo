@@ -1,0 +1,21 @@
+/*
+  The dashboard's styles (projects.html). It's built from the same theme
+  tokens as the editor (theme.css) and Tailwind's classes, but unlike the
+  editor it is an ordinary page that scrolls.
+*/
+@import 'tailwindcss';
+@import '../theme.css';
+
+:root {
+  color-scheme: dark;
+  scrollbar-color: var(--color-hover) transparent;
+}
+html,
+body {
+  background-color: var(--color-app);
+  color: var(--color-ink);
+  overscroll-behavior: none;
+}
+::selection {
+  background-color: var(--color-accent-soft);
+}

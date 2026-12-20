@@ -46,6 +46,7 @@ import { measureLineHeight, measureTextWidth } from './lib/text.ts'
 import { fontCss } from './model/fonts.ts'
 import { setTextMetrics } from './model/textMetrics.ts'
 import { openLocalDesign, openSharedLink } from './app/shareLink.ts'
+import { openRequestFromAddress } from './app/openRequest.ts'
 import { readShareToken } from './cloud/sharing.ts'
 import { accountsAvailable } from './lib/supabase.ts'
 import { getBrowserStorage } from './store/autosave.ts'
@@ -74,7 +75,11 @@ const shareToken = accountsAvailable
   ? readShareToken(window.location.search)
   : null
 if (shareToken) openSharedLink(shareToken)
-else openLocalDesign()
+else {
+  openLocalDesign()
+  // Opened from the dashboard: a cloud project, or a new blank design.
+  openRequestFromAddress()
+}
 const storage = getBrowserStorage()
 
 // The panel layout you left: restore it, and save it whenever it changes.
