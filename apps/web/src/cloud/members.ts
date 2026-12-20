@@ -151,9 +151,11 @@ export function withoutInviteToken(href: string): string {
   return url.toString()
 }
 
-// A member's picture address comes from their own account details, which
-// they can edit, so only an ordinary https address is ever shown.
-function safePicture(value: unknown): string | null {
+/**
+ * A person's picture address comes from their own account details, which
+ * they can edit, so only an ordinary https address is ever shown.
+ */
+export function safePicture(value: unknown): string | null {
   if (typeof value !== 'string') return null
   try {
     return new URL(value).protocol === 'https:' ? value : null
