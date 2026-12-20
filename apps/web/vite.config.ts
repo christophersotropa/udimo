@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
@@ -5,6 +6,16 @@ import { defineConfig } from 'vitest/config'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      // Two pages, each built with only the code it uses: the landing page
+      // (index.html, at /) and the editor (edit.html, at /edit).
+      input: {
+        landing: resolve(import.meta.dirname, 'index.html'),
+        edit: resolve(import.meta.dirname, 'edit.html'),
+      },
+    },
+  },
   test: {
     // Tests never use your real Supabase project, even with a .env.local
     // file present: blank settings mean "no accounts" (lib/supabase.ts), the
