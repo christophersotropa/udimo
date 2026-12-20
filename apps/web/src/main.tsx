@@ -53,6 +53,7 @@ import { accountsAvailable } from './lib/supabase.ts'
 import { getBrowserStorage } from './store/autosave.ts'
 import { startAuth } from './store/authStore.ts'
 import { useDocumentStore } from './store/documentStore.ts'
+import { startComments } from './store/comments.ts'
 import { startPresence } from './store/presence.ts'
 import { loadPanelLayout, savePanelLayout } from './store/panelLayout.ts'
 import { useViewStore } from './store/viewStore.ts'
@@ -98,6 +99,8 @@ if (storage) {
 startAuth()
 // Who else has the open cloud project open (nothing without accounts).
 startPresence()
+// Comments on the open design: the cloud project's, or this device's.
+startComments()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

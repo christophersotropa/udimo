@@ -19,7 +19,11 @@ import {
   selectChildren,
   wrapSelectionInFrame,
 } from '../../store/commands.ts'
-import { setCommentsOpen, useComments } from '../../store/comments.ts'
+import {
+  canComment as commentsAllowed,
+  setCommentsOpen,
+  useComments,
+} from '../../store/comments.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import {
   type ContextMenuState,
@@ -188,8 +192,8 @@ function MainItems({
   const store = useDocumentStore
 
   const canGroup = planWrap(doc, selection, screen) !== null
-  // Comments exist only for cloud projects (store/comments.ts).
-  const canComment = useComments((state) => state.projectId !== null)
+  // Not while viewing someone's shared link (store/comments.ts).
+  const canComment = useComments(commentsAllowed)
 
   // Runs an action, then closes the menu.
   const run = (action: () => void) => () => {

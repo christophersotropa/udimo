@@ -2,6 +2,7 @@ import { CloudError } from '../cloud/projects.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import { useAuthStore, whenAuthKnown } from '../store/authStore.ts'
 import { cloud } from '../store/cloud.ts'
+import { clearLocalComments } from '../store/comments.ts'
 import { useDocumentStore } from '../store/documentStore.ts'
 import { findTemplate } from './templates/index.ts'
 import {
@@ -37,6 +38,7 @@ function openRequest(request: EditorRequest) {
     if (!make) return
     // A new design is no longer the old cloud project (as File › New does).
     cloud?.unlink()
+    clearLocalComments() // they were about the old design
     useDocumentStore.getState().loadDocument(make())
     // Signed in, a new project is a cloud project from the start, so it's
     // on the dashboard next time.

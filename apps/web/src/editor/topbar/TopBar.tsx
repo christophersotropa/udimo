@@ -43,7 +43,7 @@ export function TopBar() {
             <DeviceTabs />
           </>
         )}
-        {/* Cloud projects only. */}
+        {/* Not while viewing a shared link. */}
         <CommentsButton />
         {/* Who else has this project open (nothing when it's just you). */}
         <People />

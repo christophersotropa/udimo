@@ -1,18 +1,22 @@
-import { setCommentsOpen, useComments } from '../../store/comments.ts'
+import {
+  canComment,
+  setCommentsOpen,
+  useComments,
+} from '../../store/comments.ts'
 import { CommentIcon } from '../panels/icons.tsx'
 import { IconButton } from '../ui/Button.tsx'
 
-// Opens and closes the Comments panel, in the top bar. Only there for
-// projects that can have comments (cloud projects, while signed in), with
-// a dot when any thread is open.
+// Opens and closes the Comments panel, in the top bar. Only there when the
+// design can have comments (not while viewing a shared link), with a dot
+// when any thread is open.
 export function CommentsButton() {
-  const projectId = useComments((state) => state.projectId)
+  const allowed = useComments(canComment)
   const open = useComments((state) => state.open)
   const openCount = useComments(
     (state) =>
       state.threads.filter((thread) => !thread.comment.resolved).length,
   )
-  if (!projectId) return null
+  if (!allowed) return null
   return (
     <IconButton
       label={openCount ? `Comments (${openCount} open)` : 'Comments'}

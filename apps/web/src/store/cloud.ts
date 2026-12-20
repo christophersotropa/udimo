@@ -16,13 +16,19 @@ import type { UiDocument } from '../model/types.ts'
 // copy of Udimo has no Supabase project: then there are no cloud features.
 const client = supabase
 
-// How cloud saving and live editing reach each other. store/presence.ts
-// fills these in (this file can't import that one: it imports this).
+// How cloud saving reaches live editing and comments. store/presence.ts
+// and store/comments.ts fill these in (this file can't import them: they
+// import this).
 export const together = {
   /** Called after each cloud save, with the document that was saved. */
   afterSave: (_projectId: string, _updatedAt: string, _saved: UiDocument) => {},
   /** True while edits are being exchanged live. */
   isLive: () => false,
+  /**
+   * Called when the design has just become a cloud project, before it's
+   * linked. store/comments.ts fills it in, to carry its comments over.
+   */
+  afterCreate: async (_projectId: string) => {},
 }
 
 export const cloud = client
@@ -48,6 +54,7 @@ export const cloud = client
       together: () => together.isLive(),
       // Removed from the project (or it was deleted): say so.
       onLostAccess: () => useCloudDialogs.getState().show('removed'),
+      onCreated: (projectId) => together.afterCreate(projectId),
     })
   : null
 

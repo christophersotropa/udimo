@@ -8,6 +8,7 @@ import { summarize } from '../../import/summary.ts'
 import { importRbxmx, RbxmxError } from '../../import/toDocument.ts'
 import type { UiDocument } from '../../model/types.ts'
 import { cloud } from '../../store/cloud.ts'
+import { clearLocalComments } from '../../store/comments.ts'
 import { pasteFragment } from '../../store/commands.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { viewingShared } from '../../store/shareView.ts'
@@ -70,6 +71,7 @@ function blockedWhileViewing(): boolean {
 
 function replaceDocument(doc: UiDocument) {
   cloud?.unlink()
+  clearLocalComments() // they were about the old design
   useDocumentStore.getState().loadDocument(doc)
 }
 
