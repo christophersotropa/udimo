@@ -45,7 +45,7 @@ export function People() {
 // One person: their picture inside a ring of their colour, or their first
 // letter on their colour when there's no picture (or it fails to load).
 // The outer ring in the bar's own colour keeps neighbouring faces apart.
-function Face({ person }: { person: Person }) {
+export function Face({ person }: { person: Person }) {
   const [failed, setFailed] = useState(false)
   return (
     <span

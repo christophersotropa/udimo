@@ -2,6 +2,7 @@ import { DEVICES, type DeviceId } from '../../model/screen.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { type EditorMode, useViewStore } from '../../store/viewStore.ts'
 import { CloudDialogs } from '../cloud/CloudDialogs.tsx'
+import { CommentsButton } from '../comments/CommentsButton.tsx'
 import { ExportDialog } from '../export/ExportDialog.tsx'
 import { ImportReportDialog } from '../import/ImportReportDialog.tsx'
 import { CursorIcon, HandIcon } from '../panels/icons.tsx'
@@ -15,7 +16,8 @@ import { People } from './People.tsx'
 // The bar across the top, in three parts: the Udimo menu (File, Edit,
 // View, Insert, Arrange), the design's name and the Design / Logic switch
 // on the left; the command field in the middle; the tools, device (on the
-// Design side), who else is here, your account and Export on the right.
+// Design side), comments, who else is here, your account and Export on
+// the right.
 // The middle column is "auto" between two equal "1fr" columns, which keeps
 // the command field centered whatever the sides hold.
 export function TopBar() {
@@ -41,6 +43,8 @@ export function TopBar() {
             <DeviceTabs />
           </>
         )}
+        {/* Cloud projects only. */}
+        <CommentsButton />
         {/* Who else has this project open (nothing when it's just you). */}
         <People />
         <AccountMenu />

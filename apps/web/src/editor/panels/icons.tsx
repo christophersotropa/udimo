@@ -207,3 +207,12 @@ export function CheckIcon(props: IconProps) {
     </Icon>
   )
 }
+
+// A speech bubble: comments.
+export function CommentIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2.5 3.5h11v7.5H7L4 13.5V11H2.5z" />
+    </Icon>
+  )
+}

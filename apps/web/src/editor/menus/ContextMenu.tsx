@@ -19,6 +19,7 @@ import {
   selectChildren,
   wrapSelectionInFrame,
 } from '../../store/commands.ts'
+import { setCommentsOpen, useComments } from '../../store/comments.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import {
   type ContextMenuState,
@@ -187,6 +188,8 @@ function MainItems({
   const store = useDocumentStore
 
   const canGroup = planWrap(doc, selection, screen) !== null
+  // Comments exist only for cloud projects (store/comments.ts).
+  const canComment = useComments((state) => state.projectId !== null)
 
   // Runs an action, then closes the menu.
   const run = (action: () => void) => () => {
@@ -283,6 +286,18 @@ function MainItems({
       >
         Select Children
       </Item>
+      {canComment && (
+        <Item
+          onHover={() => setInsertOpen(false)}
+          onClick={run(() => {
+            // The panel comments on the selected element: make it this one.
+            store.getState().setSelection([targetId])
+            setCommentsOpen(true)
+          })}
+        >
+          Comment
+        </Item>
+      )}
       <hr className="my-1 border-line" />
       <Item
         onHover={() => setInsertOpen(false)}
