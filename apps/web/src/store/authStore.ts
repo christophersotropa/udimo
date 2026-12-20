@@ -4,8 +4,11 @@ import {
   describeAccount,
   enabledProviders,
   type ProviderId,
+  PROVIDERS,
   readSignInError,
+  readSignInRequest,
   withoutSignInError,
+  withoutSignInRequest,
 } from '../auth/account.ts'
 import { supabase, supabaseConfig } from '../lib/supabase.ts'
 
@@ -87,6 +90,17 @@ export function startAuth() {
     )
   }
 
+  // Arrived from one of the landing page's sign-in buttons? Remember which,
+  // and tidy the address so a reload doesn't start signing in again.
+  const requested = readSignInRequest(window.location.search)
+  if (requested) {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      withoutSignInRequest(window.location.href),
+    )
+  }
+
   // Fires once straight away (the saved session, or none), then on every
   // sign-in, sign-out and session renewal. Only plain state updates in here:
   // Supabase warns that awaiting its own calls inside this can lock it up.
@@ -108,4 +122,34 @@ export function startAuth() {
       useAuthStore.setState({ providers: enabledProviders(settings) }),
     )
     .catch(() => useAuthStore.setState({ providers: new Set() }))
+    .then(() => {
+      if (requested) startRequestedSignIn(requested)
+    })
+}
+
+/**
+ * Carries out a sign-in asked for by the landing page, once we know whether
+ * you're already signed in (then there's nothing to do) and whether that
+ * provider is turned on (if not, the account button says so).
+ */
+function startRequestedSignIn(provider: ProviderId) {
+  const { status, providers, signIn } = useAuthStore.getState()
+  if (status === 'loading') {
+    // The saved session hasn't been read yet: try again when it has.
+    const stop = useAuthStore.subscribe((state) => {
+      if (state.status === 'loading') return
+      stop()
+      startRequestedSignIn(provider)
+    })
+    return
+  }
+  if (status !== 'signedOut') return
+  if (providers?.has(provider)) {
+    void signIn(provider)
+    return
+  }
+  const label = PROVIDERS.find((info) => info.id === provider)?.label
+  useAuthStore.setState({
+    error: `${label} sign-in isn't available yet. Try another way to sign in.`,
+  })
 }

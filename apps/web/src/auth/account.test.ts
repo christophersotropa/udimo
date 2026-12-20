@@ -3,7 +3,9 @@ import {
   describeAccount,
   enabledProviders,
   readSignInError,
+  readSignInRequest,
   withoutSignInError,
+  withoutSignInRequest,
 } from './account'
 
 describe('enabledProviders', () => {
@@ -110,6 +112,35 @@ describe('withoutSignInError', () => {
     ).toBe('https://udimo.app/?x=1')
     expect(withoutSignInError('https://udimo.app/#error=server_error')).toBe(
       'https://udimo.app/',
+    )
+  })
+})
+
+describe('readSignInRequest', () => {
+  it('reads the provider the landing page asked for', () => {
+    expect(readSignInRequest('?signin=github')).toBe('github')
+    expect(readSignInRequest('?signin=google')).toBe('google')
+    expect(readSignInRequest('?signin=roblox')).toBe('custom:roblox')
+  })
+  it('ignores capital letters and other parameters', () => {
+    expect(readSignInRequest('?share=abc&signin=GitHub')).toBe('github')
+  })
+  it('is null with no request, or one it does not know', () => {
+    expect(readSignInRequest('')).toBeNull()
+    expect(readSignInRequest('?signin=')).toBeNull()
+    expect(readSignInRequest('?signin=myspace')).toBeNull()
+  })
+})
+
+describe('withoutSignInRequest', () => {
+  it('removes the request and keeps the rest of the address', () => {
+    expect(
+      withoutSignInRequest('https://udimo.test/edit?share=abc&signin=github#x'),
+    ).toBe('https://udimo.test/edit?share=abc#x')
+  })
+  it('leaves an address without one alone', () => {
+    expect(withoutSignInRequest('https://udimo.test/edit')).toBe(
+      'https://udimo.test/edit',
     )
   })
 })
