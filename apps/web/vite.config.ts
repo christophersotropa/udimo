@@ -8,11 +8,13 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     rollupOptions: {
-      // Two pages, each built with only the code it uses: the landing page
-      // (index.html, at /) and the editor (edit.html, at /edit).
+      // Three pages, each built with only the code it uses: the landing
+      // page (index.html, at /), the editor (edit.html, at /edit) and the
+      // dashboard (projects.html, at /projects).
       input: {
         landing: resolve(import.meta.dirname, 'index.html'),
         edit: resolve(import.meta.dirname, 'edit.html'),
+        projects: resolve(import.meta.dirname, 'projects.html'),
       },
     },
   },

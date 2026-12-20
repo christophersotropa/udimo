@@ -107,6 +107,7 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
 
 - Moved ahead of Phase 6 (Dec 2026, owner's note): the landing page and dashboard are built first, with placeholders for later features such as collaboration, revisited once those ship
 - The landing page lives at `/`; the editor moved to `/edit`. Old links to `/` that carry a share token or a sign-in are forwarded
+- The dashboard lives at `/projects`. Its cards are links into the editor: `/edit` (this device's design), `/edit?project=<id>` (a cloud project) and `/edit?new=blank`. The editor holds one design at a time, so the dashboard asks before replacing work that isn't saved anywhere else
 - The landing page shows collaboration as a working feature before Phase 6 ships (owner's decision, Dec 2026). Label it or ship it before the site is promoted
 - A landing page that explains Udimo and goes straight into the editor
 - A dashboard for signed-in users: recently opened projects, and "New project" from a set of examples

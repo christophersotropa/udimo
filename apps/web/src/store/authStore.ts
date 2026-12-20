@@ -133,23 +133,32 @@ export function startAuth() {
  * provider is turned on (if not, the account button says so).
  */
 function startRequestedSignIn(provider: ProviderId) {
-  const { status, providers, signIn } = useAuthStore.getState()
-  if (status === 'loading') {
-    // The saved session hasn't been read yet: try again when it has.
-    const stop = useAuthStore.subscribe((state) => {
-      if (state.status === 'loading') return
-      stop()
-      startRequestedSignIn(provider)
+  whenAuthKnown(() => {
+    const { status, providers, signIn } = useAuthStore.getState()
+    if (status !== 'signedOut') return
+    if (providers?.has(provider)) {
+      void signIn(provider)
+      return
+    }
+    const label = PROVIDERS.find((info) => info.id === provider)?.label
+    useAuthStore.setState({
+      error: `${label} sign-in isn't available yet. Try another way to sign in.`,
     })
+  })
+}
+
+/**
+ * Runs `then` once we know whether someone is signed in: straight away if
+ * we already do, or as soon as the saved session has been read.
+ */
+export function whenAuthKnown(then: () => void) {
+  if (useAuthStore.getState().status !== 'loading') {
+    then()
     return
   }
-  if (status !== 'signedOut') return
-  if (providers?.has(provider)) {
-    void signIn(provider)
-    return
-  }
-  const label = PROVIDERS.find((info) => info.id === provider)?.label
-  useAuthStore.setState({
-    error: `${label} sign-in isn't available yet. Try another way to sign in.`,
+  const stop = useAuthStore.subscribe((state) => {
+    if (state.status === 'loading') return
+    stop()
+    then()
   })
 }

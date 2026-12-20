@@ -79,6 +79,9 @@ export const MENUS: Menu[] = [
   {
     title: 'File',
     entries: [
+      // The dashboard: your other projects, and new ones.
+      { label: 'All projects', run: () => window.location.assign('/projects') },
+      'separator',
       {
         label: 'New empty ScreenGui',
         run: () => startFrom(createEmptyDocument),
