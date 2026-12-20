@@ -15,6 +15,7 @@ import {
   deleteProject,
   listProjects,
 } from '../cloud/projects.ts'
+import { removeMember } from '../cloud/members.ts'
 import { ChevronDownIcon, PlusIcon } from '../editor/panels/icons.tsx'
 import { Logo } from '../editor/topbar/Logo.tsx'
 import { Button } from '../editor/ui/Button.tsx'
@@ -36,8 +37,9 @@ import {
 // The dashboard, in two groups of cards. Start new: a blank project and a
 // Templates card that folds the templates out beside it. Recent: the design
 // on this device and, when you're signed in, your cloud projects, the most
-// recently changed first. Every card is a link into the editor
-// (app/editorRequest.ts); right-clicking a Recent card offers Delete.
+// recently changed first, with the ones other people shared with you among
+// them. Every card is a link into the editor (app/editorRequest.ts);
+// right-clicking a Recent card offers Delete (or Leave, for a shared one).
 
 // Each template's document, built the first time the templates are shown:
 // its card's picture is drawn from it (DesignPreview.tsx).
@@ -53,10 +55,13 @@ function getTemplateCards() {
 /** Where the browser remembers whether the templates are folded out. */
 const TEMPLATES_OPEN_KEY = 'udimo:templates-open'
 
-/** What a right-click can delete: this device's design or a cloud project. */
+/**
+ * What a right-click can delete: this device's design or a cloud project.
+ * A `shared` project is someone else's, so you leave it instead.
+ */
 type DeleteTarget =
   | { kind: 'device'; name: string }
-  | { kind: 'project'; id: string; name: string }
+  | { kind: 'project'; id: string; name: string; shared: boolean }
 
 /** What every card shares: a panel with a picture over two lines. */
 const CARD =
@@ -129,10 +134,16 @@ export function Dashboard() {
       if (storage) forgetDeviceDesign(storage)
     } else {
       if (!supabase) return
-      await deleteProject(supabase, deleting.id)
+      if (deleting.shared) {
+        // Someone else's project: take yourself out of it. It stays theirs.
+        if (!account) return
+        await removeMember(supabase, deleting.id, account.id)
+      } else {
+        await deleteProject(supabase, deleting.id)
+      }
       setProjects((list) => list?.filter((p) => p.id !== deleting.id) ?? null)
-      // Deleted the one open on this device: that copy is now just a design
-      // in this browser, as when it's deleted from inside the editor.
+      // Deleted (or left) the one open on this device: that copy is now just
+      // a design in this browser, as when it's deleted from inside the editor.
       if (deleting.id === device?.projectId && storage) {
         unlinkDeviceDesign(storage)
       }
@@ -270,34 +281,41 @@ export function Dashboard() {
                 </li>
               )}
 
-              {projects?.map((project) => (
-                <li key={project.id}>
-                  <ProjectCard
-                    request={{ kind: 'project', id: project.id }}
-                    device={device}
-                    picture={
-                      project.thumbnail ? (
-                        <img
-                          src={project.thumbnail}
-                          alt=""
-                          className="size-full object-contain"
-                        />
-                      ) : null
-                    }
-                    title={project.name}
-                    detail={
-                      project.id === device?.projectId
-                        ? `Open on this device · ${timeAgo(project.updatedAt)}`
-                        : `Edited ${timeAgo(project.updatedAt)}`
-                    }
-                    onContextMenu={menuFor({
-                      kind: 'project',
-                      id: project.id,
-                      name: project.name,
-                    })}
-                  />
-                </li>
-              ))}
+              {projects?.map((project) => {
+                const shared = project.ownerId !== account?.id
+                const edited = timeAgo(project.updatedAt)
+                return (
+                  <li key={project.id}>
+                    <ProjectCard
+                      request={{ kind: 'project', id: project.id }}
+                      device={device}
+                      picture={
+                        project.thumbnail ? (
+                          <img
+                            src={project.thumbnail}
+                            alt=""
+                            className="size-full object-contain"
+                          />
+                        ) : null
+                      }
+                      title={project.name}
+                      detail={
+                        shared
+                          ? `Shared with you · ${edited}`
+                          : project.id === device?.projectId
+                            ? `Open on this device · ${edited}`
+                            : `Edited ${edited}`
+                      }
+                      onContextMenu={menuFor({
+                        kind: 'project',
+                        id: project.id,
+                        name: project.name,
+                        shared,
+                      })}
+                    />
+                  </li>
+                )
+              })}
             </ul>
           </>
         )}
@@ -316,6 +334,7 @@ export function Dashboard() {
       {menu && (
         <CardMenu
           at={menu}
+          action={leaving(menu.target) ? 'Leave' : 'Delete'}
           onClose={closeMenu}
           onDelete={() => {
             setDeleting(menu.target)
@@ -325,10 +344,13 @@ export function Dashboard() {
       )}
       <DeleteDialog
         name={deleting?.name ?? null}
+        action={deleting && leaving(deleting) ? 'Leave' : 'Delete'}
         note={
-          deleting?.kind === 'project'
-            ? 'It’s removed from the cloud, with its version history. This can’t be undone.'
-            : 'It’s only saved in this browser. This can’t be undone.'
+          deleting?.kind !== 'project'
+            ? 'It’s only saved in this browser. This can’t be undone.'
+            : deleting.shared
+              ? 'You won’t be able to open or edit it until you’re invited again.'
+              : 'It’s removed from the cloud, with its version history. This can’t be undone.'
         }
         onConfirm={deleteConfirmed}
         onClose={() => setDeleting(null)}
@@ -336,6 +358,10 @@ export function Dashboard() {
     </div>
   )
 }
+
+/** True for someone else's project, which you leave instead of deleting. */
+const leaving = (target: DeleteTarget) =>
+  target.kind === 'project' && target.shared
 
 // One card: a picture (or a stand-in) and two lines, linking to the editor.
 // Before leaving, it asks if that would replace unsaved work on this device.

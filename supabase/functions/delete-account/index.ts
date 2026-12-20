@@ -10,8 +10,10 @@
 // calling another site). The account deleted is always the caller's own,
 // read from that token: nothing in the request can name someone else.
 //
-// Deleting the user deletes their projects and versions too: those tables
-// reference auth.users with "on delete cascade" (see supabase/migrations/).
+// Deleting the user deletes their projects (with their versions and links)
+// and takes them out of projects they joined: those tables reference
+// auth.users with "on delete cascade" (see supabase/migrations/). Versions
+// they saved in someone else's project stay, with nobody's name on them.
 //
 // Deploy with: npm run functions:deploy
 

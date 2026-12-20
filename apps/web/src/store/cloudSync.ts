@@ -26,8 +26,13 @@ import type { DocumentStore } from './documentStore.ts'
 /** The cloud project the open design is saved to. */
 export interface CloudLink {
   projectId: string
-  /** Whose project it is. Syncing only runs while they're signed in. */
-  ownerId: string
+  /**
+   * The account that has it open here: its owner, or an editor of a shared
+   * project. Syncing only runs while they're signed in.
+   */
+  userId: string
+  /** True when it's someone else's project that you joined as an editor. */
+  shared: boolean
   /** When it was last saved (from the database): the conflict check. */
   updatedAt: string
   /** Edited since the last cloud save. Kept across reloads. */
@@ -171,11 +176,11 @@ export function createCloudSync({
     writeLink(storage, link)
   }
 
-  // Syncing runs only for a linked design, while its owner is signed in,
+  // Syncing runs only for a linked design, while its user is signed in,
   // and not while a conflict waits for your choice.
   function active(): CloudLink | null {
     const { link, status } = get()
-    if (!link || status === 'conflict' || userId() !== link.ownerId) return null
+    if (!link || status === 'conflict' || userId() !== link.userId) return null
     if (paused()) return null
     return link
   }
@@ -254,7 +259,7 @@ export function createCloudSync({
     const user = userId()
     if (!user || paused()) return
     const link = get().link
-    if (link && link.ownerId === user) {
+    if (link && link.userId === user) {
       if (get().status === 'conflict') return // choose first
       clearTimeout(timer)
       return save({ forcePicture: true, version: 'manual' })
@@ -269,7 +274,8 @@ export function createCloudSync({
       await addVersion(project.id, document, 'manual', taken) // the first
       setLink({
         projectId: project.id,
-        ownerId: user,
+        userId: user,
+        shared: false,
         updatedAt: project.updatedAt,
         dirty: documents.getState().document !== document,
       })
@@ -293,7 +299,8 @@ export function createCloudSync({
     documents.getState().loadDocument(project.document)
     setLink({
       projectId: project.id,
-      ownerId: user,
+      userId: user,
+      shared: project.ownerId !== user,
       updatedAt: project.updatedAt,
       dirty: false,
     })
@@ -359,7 +366,7 @@ export function createCloudSync({
 
   /**
    * Picks up after a sign-in (or the page opening): if this design has
-   * unsaved cloud changes and its owner is signed in, save them.
+   * unsaved cloud changes and its user is signed in, save them.
    */
   function resume() {
     const link = active()
@@ -401,19 +408,21 @@ export function readLink(
     const text = storage?.getItem(CLOUD_LINK_KEY)
     if (!text) return null
     const data: unknown = JSON.parse(text)
+    if (typeof data !== 'object' || data === null) return null
+    // Links saved before projects could be shared called this `ownerId`.
+    const userId =
+      'userId' in data ? data.userId : 'ownerId' in data ? data.ownerId : null
     if (
-      typeof data === 'object' &&
-      data !== null &&
       'projectId' in data &&
-      'ownerId' in data &&
       'updatedAt' in data &&
       typeof data.projectId === 'string' &&
-      typeof data.ownerId === 'string' &&
+      typeof userId === 'string' &&
       typeof data.updatedAt === 'string'
     ) {
       return {
         projectId: data.projectId,
-        ownerId: data.ownerId,
+        userId,
+        shared: 'shared' in data && data.shared === true,
         updatedAt: data.updatedAt,
         dirty: 'dirty' in data && data.dirty === true,
       }

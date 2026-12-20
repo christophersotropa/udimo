@@ -26,6 +26,7 @@ const ROW = {
   id: 'p1',
   name: 'ShopGui',
   updated_at: '2026-12-19T10:00:00.123456+00:00',
+  owner_id: 'me',
 }
 
 describe('listProjects', () => {
@@ -41,13 +42,22 @@ describe('listProjects', () => {
         id: 'p1',
         name: 'ShopGui',
         updatedAt: ROW.updated_at,
+        ownerId: 'me',
         thumbnail: PICTURE,
       },
-      { id: 'p2', name: 'ShopGui', updatedAt: ROW.updated_at, thumbnail: null },
+      {
+        id: 'p2',
+        name: 'ShopGui',
+        updatedAt: ROW.updated_at,
+        ownerId: 'me',
+        thumbnail: null,
+      },
     ])
     const { url } = requests[0]
     expect(url.pathname).toBe('/rest/v1/projects')
-    expect(url.searchParams.get('select')).toBe('id,name,updated_at,thumbnail')
+    expect(url.searchParams.get('select')).toBe(
+      'id,name,updated_at,owner_id,thumbnail',
+    )
     expect(url.searchParams.get('order')).toBe('updated_at.desc')
   })
 
@@ -95,6 +105,7 @@ describe('createProject', () => {
       id: 'p1',
       name: 'ShopGui',
       updatedAt: ROW.updated_at,
+      ownerId: 'me',
     })
     const { method, body } = requests[0]
     expect(method).toBe('POST')
@@ -145,6 +156,7 @@ describe('saveProject', () => {
         id: 'p1',
         name: 'ShopGui',
         updatedAt: '2026-12-19T11:00:00+00:00',
+        ownerId: 'me',
       },
     })
     const { method, url } = requests[0]

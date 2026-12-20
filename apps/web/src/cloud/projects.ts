@@ -12,8 +12,9 @@ import type { UiDocument } from '../model/types.ts'
 // talks to a fake server (projects.test.ts).
 //
 // Who can see what is decided by the database, not here: its Row Level
-// Security rules only ever show a signed-in user their own projects. The
-// owner is filled in by the database too.
+// Security rules only ever show a signed-in user their own projects and the
+// ones they've joined as an editor (cloud/members.ts). The owner is filled
+// in by the database too.
 
 /** A project in the list: enough to show it, without its document. */
 export interface CloudProjectSummary {
@@ -21,6 +22,8 @@ export interface CloudProjectSummary {
   name: string
   /** When it last changed, as the database wrote it (an ISO date string). */
   updatedAt: string
+  /** Whose project it is: you, or someone who invited you to edit it. */
+  ownerId: string
 }
 
 /** A project in the Open dialog: its summary and its picture. */
@@ -45,10 +48,13 @@ export type SaveResult =
   { status: 'saved'; project: CloudProjectSummary } | { status: 'conflict' }
 
 const TABLE = 'projects'
-const SUMMARY_COLUMNS = 'id, name, updated_at'
+const SUMMARY_COLUMNS = 'id, name, updated_at, owner_id'
 export const MAX_NAME_LENGTH = 100 // the table allows 1 to 100 characters
 
-/** Your projects with their pictures, the most recently changed first. */
+/**
+ * Your projects and the ones shared with you, with their pictures, the most
+ * recently changed first.
+ */
 export async function listProjects(
   client: SupabaseClient,
 ): Promise<CloudProjectListItem[]> {
@@ -169,10 +175,16 @@ interface SummaryRow {
   id: string
   name: string
   updated_at: string
+  owner_id: string
 }
 
 function toSummary(row: SummaryRow): CloudProjectSummary {
-  return { id: row.id, name: row.name, updatedAt: row.updated_at }
+  return {
+    id: row.id,
+    name: row.name,
+    updatedAt: row.updated_at,
+    ownerId: row.owner_id,
+  }
 }
 
 // Postgres error codes worth putting in plain words.

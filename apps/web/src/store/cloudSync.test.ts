@@ -15,6 +15,7 @@ function fakeApi() {
       id: 'p1',
       name: 'A',
       updatedAt: nextTime(),
+      ownerId: 'me',
     })),
     save: vi.fn(
       async (
@@ -24,7 +25,7 @@ function fakeApi() {
         _thumbnail?: string,
       ): Promise<SaveResult> => ({
         status: 'saved',
-        project: { id, name: 'A', updatedAt: nextTime() },
+        project: { id, name: 'A', updatedAt: nextTime(), ownerId: 'me' },
       }),
     ),
     addVersion: vi.fn(
@@ -40,6 +41,7 @@ function fakeApi() {
       id,
       name: 'Loaded',
       updatedAt: 'loaded-time',
+      ownerId: 'me',
       document: named('Loaded'),
     })),
   }
@@ -64,7 +66,8 @@ function fakeStorage(initial: Record<string, string> = {}) {
 
 const LINK: CloudLink = {
   projectId: 'p1',
-  ownerId: 'me',
+  userId: 'me',
+  shared: false,
   updatedAt: 't0',
   dirty: false,
 }
@@ -108,7 +111,13 @@ describe('Save to cloud', () => {
     expect(api.create).toHaveBeenCalledTimes(1)
     expect(sync.state.getState()).toMatchObject({
       status: 'saved',
-      link: { projectId: 'p1', ownerId: 'me', updatedAt: 't1', dirty: false },
+      link: {
+        projectId: 'p1',
+        userId: 'me',
+        shared: false,
+        updatedAt: 't1',
+        dirty: false,
+      },
     })
     // Kept for the next visit.
     expect(JSON.parse(storage.items.get(CLOUD_LINK_KEY)!)).toMatchObject({
@@ -212,7 +221,7 @@ describe('cloud autosave', () => {
     edit('Two') // edited while it's on its way
     finish({
       status: 'saved',
-      project: { id: 'p1', name: 'A', updatedAt: 'tA' },
+      project: { id: 'p1', name: 'A', updatedAt: 'tA', ownerId: 'me' },
     })
     await vi.advanceTimersByTimeAsync(100)
     expect(api.save).toHaveBeenCalledTimes(2)
@@ -291,6 +300,38 @@ describe('opening and unlinking', () => {
     })
     await vi.advanceTimersByTimeAsync(1000)
     expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it("marks someone else's project as shared, and still saves it", async () => {
+    const { sync, api, edit } = setup()
+    api.load.mockResolvedValueOnce({
+      id: 'p2',
+      name: 'Theirs',
+      updatedAt: 'loaded-time',
+      ownerId: 'someone-else',
+      document: named('Theirs'),
+    })
+    await sync.open('p2')
+    expect(sync.state.getState().link).toMatchObject({
+      userId: 'me',
+      shared: true,
+    })
+    edit()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads a link saved before projects could be shared', () => {
+    const { sync } = setup({
+      // What an older Udimo wrote: `ownerId`, and no `shared`.
+      link: {
+        projectId: 'p1',
+        ownerId: 'me',
+        updatedAt: 't0',
+        dirty: false,
+      } as unknown as CloudLink,
+    })
+    expect(sync.state.getState().link).toEqual(LINK)
   })
 
   it('stops syncing after unlinking, and forgets the link', async () => {

@@ -45,6 +45,9 @@ const signedIn = () =>
   useAuthStore.getState().status === 'signedIn' && notViewing()
 const ownCloudProject = () =>
   notViewing() && !!cloud && cloudSyncing(cloud.state.getState())
+// Sharing is the owner's to manage, not an editor's.
+const ownedCloudProject = () =>
+  ownCloudProject() && !cloud?.state.getState().link?.shared
 const CLOUD_ENTRIES: (MenuEntry | 'separator')[] = accountsAvailable
   ? [
       'separator',
@@ -61,13 +64,14 @@ const CLOUD_ENTRIES: (MenuEntry | 'separator')[] = accountsAvailable
       {
         label: 'Version history…',
         run: () => useCloudDialogs.getState().show('history'),
-        // Only for a cloud project of yours that's open now.
+        // Only for a cloud project that's open now (yours, or shared with
+        // you).
         enabled: ownCloudProject,
       },
       {
         label: 'Share…',
         run: () => useCloudDialogs.getState().show('share'),
-        enabled: ownCloudProject,
+        enabled: ownedCloudProject,
       },
     ]
   : []

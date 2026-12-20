@@ -40,16 +40,17 @@ function AccountSettings({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState('')
 
+  const userId = account?.id
   useEffect(() => {
-    if (!supabase) return
+    if (!supabase || !userId) return
     let current = true
-    countStored(supabase)
+    countStored(supabase, userId)
       .then((found) => current && setCounts(found))
       .catch((thrown) => current && setError(messageOf(thrown)))
     return () => {
       current = false
     }
-  }, [])
+  }, [userId])
 
   if (!account || !supabase) return null
   const client = supabase

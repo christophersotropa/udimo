@@ -57,7 +57,7 @@ export function useCloud<T>(selector: (state: CloudState) => T): T {
 /** Whether the open design is a cloud project being synced right now. */
 export function cloudSyncing(state: CloudState): boolean {
   const user = useAuthStore.getState().account?.id
-  return !!state.link && !!user && state.link.ownerId === user
+  return !!state.link && !!user && state.link.userId === user
 }
 
 // Which cloud dialog is showing: the project list (Open from cloud), the
