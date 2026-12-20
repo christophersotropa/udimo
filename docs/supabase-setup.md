@@ -113,6 +113,16 @@ Then, whenever a build adds a migration:
 
 Never edit a migration that has already been pushed: add a new one that changes things instead, the same way you'd add a commit rather than rewrite history.
 
+## Edge Functions
+
+Some things need Supabase's secret key, so they can't run in the browser. They run as Edge Functions instead: small programs in `supabase/functions/` that run on Supabase's servers, where the key is provided to them automatically. Nothing secret is in this repo.
+
+- `delete-account` deletes the signed-in user's account (Account settings). It only ever deletes the caller's own account, read from their sign-in token.
+
+Deploy after changing a function (and once after cloning, to set it up), from the repo root:
+
+- `npm run functions:deploy` uploads `delete-account` to the linked project. It bundles on Supabase's side (`--use-api`), so Docker isn't needed.
+
 ## Open questions, checked in later builds
 
 - Does Roblox ever return an email to third-party apps? Assume not. (Build 74)

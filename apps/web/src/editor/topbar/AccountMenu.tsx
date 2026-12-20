@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { type Account, PROVIDERS } from '../../auth/account.ts'
 import { useAuthStore } from '../../store/authStore.ts'
+import { AccountDialog } from './AccountDialog.tsx'
 import { ChevronDownIcon } from '../panels/icons.tsx'
 import { MenuItem, MenuSeparator, Popover } from '../ui/Popover.tsx'
 
@@ -16,6 +17,7 @@ export function AccountMenu() {
   const status = useAuthStore((state) => state.status)
   const account = useAuthStore((state) => state.account)
   const error = useAuthStore((state) => state.error)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   if (status === 'unavailable') return null
   // A placeholder the same size while the saved session is checked, so the
@@ -25,61 +27,75 @@ export function AccountMenu() {
   }
 
   return (
-    <Popover
-      align="right"
-      width="w-60"
-      trigger={({ open, toggle }) =>
-        account ? (
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={open}
-            aria-haspopup="menu"
-            aria-label={`Account: ${account.name}${error ? ' (something went wrong)' : ''}`}
-            title={account.name}
-            className={`flex h-7 items-center gap-1 rounded-full pr-1 pl-0.5 focus-visible:outline-2 focus-visible:outline-accent ${
-              open ? 'bg-hover' : 'hover:bg-hover'
-            }`}
-          >
-            <span className="relative flex">
-              <Avatar account={account} size={24} />
-              {/* A red dot when something failed (signing out, say). */}
+    <>
+      <Popover
+        align="right"
+        width="w-60"
+        trigger={({ open, toggle }) =>
+          account ? (
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={open}
+              aria-haspopup="menu"
+              aria-label={`Account: ${account.name}${error ? ' (something went wrong)' : ''}`}
+              title={account.name}
+              className={`flex h-7 items-center gap-1 rounded-full pr-1 pl-0.5 focus-visible:outline-2 focus-visible:outline-accent ${
+                open ? 'bg-hover' : 'hover:bg-hover'
+              }`}
+            >
+              <span className="relative flex">
+                <Avatar account={account} size={24} />
+                {/* A red dot when something failed (signing out, say). */}
+                {error && (
+                  <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-danger" />
+                )}
+              </span>
+              <ChevronDownIcon className="text-muted" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={open}
+              aria-haspopup="menu"
+              aria-label={
+                error ? 'Sign in (the last sign-in failed)' : undefined
+              }
+              className={`relative flex h-7 items-center rounded px-2.5 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                open
+                  ? 'bg-hover text-ink'
+                  : 'text-muted hover:bg-hover hover:text-ink'
+              }`}
+            >
+              Sign in
+              {/* A red dot when the last sign-in failed; the menu says why. */}
               {error && (
                 <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-danger" />
               )}
-            </span>
-            <ChevronDownIcon className="text-muted" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={open}
-            aria-haspopup="menu"
-            aria-label={error ? 'Sign in (the last sign-in failed)' : undefined}
-            className={`relative flex h-7 items-center rounded px-2.5 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-              open
-                ? 'bg-hover text-ink'
-                : 'text-muted hover:bg-hover hover:text-ink'
-            }`}
-          >
-            Sign in
-            {/* A red dot when the last sign-in failed; the menu says why. */}
-            {error && (
-              <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-danger" />
-            )}
-          </button>
-        )
-      }
-    >
-      {(close) =>
-        account ? (
-          <SignedInMenu account={account} close={close} />
-        ) : (
-          <SignedOutMenu />
-        )
-      }
-    </Popover>
+            </button>
+          )
+        }
+      >
+        {(close) =>
+          account ? (
+            <SignedInMenu
+              account={account}
+              close={close}
+              openSettings={() => setSettingsOpen(true)}
+            />
+          ) : (
+            <SignedOutMenu />
+          )
+        }
+      </Popover>
+      {account && (
+        <AccountDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+    </>
   )
 }
 
@@ -123,9 +139,11 @@ function SignedOutMenu() {
 function SignedInMenu({
   account,
   close,
+  openSettings,
 }: {
   account: Account
   close: () => void
+  openSettings: () => void
 }) {
   const signOut = useAuthStore((state) => state.signOut)
   const error = useAuthStore((state) => state.error)
@@ -147,6 +165,14 @@ function SignedInMenu({
         </p>
       )}
       <MenuSeparator />
+      <MenuItem
+        onClick={() => {
+          close()
+          openSettings()
+        }}
+      >
+        Account settings…
+      </MenuItem>
       <MenuItem
         onClick={() => {
           close()

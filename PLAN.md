@@ -360,7 +360,7 @@ Finishes Phase 4 (see its decisions above). Numbering carries on from 66; 65 sta
 
 ## Fifth sprint: accounts and cloud storage
 
-Phase 5 (see its decisions above). Numbering carries on from 73. Builds marked "starts with research" write what they find to `docs/` before any code.
+Phase 5 (see its decisions above). Numbering carries on from 73. Builds 80–82 need Roblox sign-in, which waits on Roblox approving the app (Dec 2026), so 83 was done before them. Builds marked "starts with research" write what they find to `docs/` before any code.
 
 | #   | Build                                                                                                                                                                                                                                                                 | Commit                                            |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
