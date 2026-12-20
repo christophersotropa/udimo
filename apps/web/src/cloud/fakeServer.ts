@@ -4,7 +4,11 @@ import { createClient } from '@supabase/supabase-js'
 // The real Supabase client, but its web requests go to `fetch` below instead
 // of the internet. Each test says what the "server" answers, then checks the
 // request Udimo sent: which table, which filters, what data.
-export function fakeServer(reply: { status?: number; body: unknown }) {
+export function fakeServer(reply: {
+  status?: number
+  body: unknown
+  headers?: Record<string, string>
+}) {
   const requests: { method: string; url: URL; body: unknown }[] = []
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push({
@@ -16,7 +20,7 @@ export function fakeServer(reply: { status?: number; body: unknown }) {
       reply.status === 204 ? null : JSON.stringify(reply.body),
       {
         status: reply.status ?? 200,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...reply.headers },
       },
     )
   }

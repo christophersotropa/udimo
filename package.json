@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test -w apps/web",
-    "db:push": "supabase db push --remote"
+    "db:push": "supabase db push --remote",
+    "functions:deploy": "supabase functions deploy delete-account --use-api"
   },
   "engines": {
     "node": ">=22.12.0"
