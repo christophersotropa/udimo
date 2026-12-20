@@ -340,6 +340,22 @@ export function keepSame<T>(before: unknown, after: T): T {
   return after
 }
 
+/**
+ * `after`, made ready to take `before`'s place on screen: it keeps which
+ * page you're looking at (yours, never part of a saved document), and
+ * every unchanged part is `before`'s own object (see keepSame).
+ */
+export function inPlaceOf(before: UiDocument, after: UiDocument): UiDocument {
+  const nodes = { ...after.nodes }
+  for (const node of Object.values(before.nodes)) {
+    const same = nodes[node.id]
+    if (node.shownPage && same && same.shownPage !== node.shownPage) {
+      nodes[node.id] = { ...same, shownPage: node.shownPage }
+    }
+  }
+  return keepSame(before, { ...after, nodes })
+}
+
 // ---------- Reading received changes ----------
 
 // Limits on what's accepted from other browsers.

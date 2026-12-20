@@ -95,9 +95,17 @@ export interface CloudSyncOptions {
   paused?: () => boolean
   /**
    * Called after each save with the time the database gave it, so the
-   * other people in the project can be told (see adoptSave).
+   * other people in the project can be told (see adoptSave), and with the
+   * document that was saved.
    */
-  onSaved?: (projectId: string, updatedAt: string) => void
+  onSaved?: (projectId: string, updatedAt: string, saved: UiDocument) => void
+  /**
+   * True while edits are being exchanged live with the other people in
+   * the project (store/liveEdits.ts). Then a save that's refused because
+   * someone else just saved is simply tried again: your design already
+   * holds their edits, so nothing of theirs is overwritten.
+   */
+  together?: () => boolean
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
@@ -110,6 +118,8 @@ const THUMBNAIL_EVERY_MS = 60_000
 // Autosave adds a version at most every ten minutes; Save to cloud always
 // adds one. The database keeps the newest 50 of each project.
 const VERSION_EVERY_MS = 10 * 60_000
+// How many times a refused save is tried again while editing together.
+const SAVE_RETRIES = 2
 
 export type CloudSync = ReturnType<typeof createCloudSync>
 
@@ -124,6 +134,7 @@ export function createCloudSync({
   versionEveryMs = VERSION_EVERY_MS,
   paused = () => false,
   onSaved,
+  together = () => false,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -219,12 +230,26 @@ export function createCloudSync({
       const kind = version ?? (versionDue() ? 'auto' : undefined)
       // Every version gets a picture, for the History dialog.
       const taken = await picture(forcePicture || kind !== undefined)
-      const result = await api.save(
+      let result = await api.save(
         link.projectId,
         document,
-        link.updatedAt,
+        // The newest time known: a teammate's save may have been heard of
+        // while the picture was taken (adoptSave).
+        get().link?.updatedAt ?? link.updatedAt,
         taken,
       )
+      // Editing together, a refusal usually means a teammate saved a
+      // moment ago. Find out the time of their save and try again.
+      for (let tries = 0; tries < SAVE_RETRIES; tries++) {
+        if (result.status !== 'conflict' || !together()) break
+        const newest = await api.load(link.projectId)
+        result = await api.save(
+          link.projectId,
+          document,
+          newest.updatedAt,
+          taken,
+        )
+      }
       // Opened another project (or a new design) while this was saving?
       // Then this answer is about a design that's no longer open.
       if (get().link?.projectId !== link.projectId) return
@@ -243,7 +268,7 @@ export function createCloudSync({
         dirty: changedSince,
       })
       state.setState({ status: 'saved' })
-      onSaved?.(link.projectId, result.project.updatedAt)
+      onSaved?.(link.projectId, result.project.updatedAt, document)
       if (changedSince || again) schedule()
     } catch (error) {
       if (get().link?.projectId !== link.projectId) return
@@ -401,6 +426,41 @@ export function createCloudSync({
     setLink({ ...link, updatedAt })
   }
 
+  /**
+   * The saved project, loaded again, for catching up after a dropped
+   * connection (store/liveEdits.ts). null when there's no project open
+   * here or it can't be loaded right now.
+   */
+  async function loadSaved(): Promise<{
+    document: UiDocument
+    updatedAt: string
+  } | null> {
+    const link = active()
+    if (!link) return null
+    try {
+      const project = await api.load(link.projectId)
+      if (get().link?.projectId !== link.projectId) return null
+      return { document: project.document, updatedAt: project.updatedAt }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * After catching up: the design is now the saved project as of
+   * `updatedAt`, with (if `unsaved`) edits of yours on top that still need
+   * saving.
+   */
+  function caughtUp(updatedAt: string, unsaved: boolean) {
+    const link = active()
+    if (!link) return
+    setLink({ ...link, updatedAt, dirty: unsaved })
+    if (unsaved) {
+      editedSince = true
+      schedule()
+    }
+  }
+
   /** Stops listening; for tests. */
   function stop() {
     clearTimeout(timer)
@@ -417,6 +477,8 @@ export function createCloudSync({
     unlink,
     resume,
     adoptSave,
+    loadSaved,
+    caughtUp,
     stop,
   }
 }

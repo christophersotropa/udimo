@@ -568,7 +568,11 @@ describe('editing together', () => {
     })
     documents.getState().renameNode(documents.getState().document.rootId, 'New')
     await vi.advanceTimersByTimeAsync(1000)
-    expect(onSaved).toHaveBeenCalledWith('p1', 't1')
+    expect(onSaved).toHaveBeenCalledWith(
+      'p1',
+      't1',
+      documents.getState().document,
+    )
   })
 
   it("follows someone else's save, so the next one isn't refused", async () => {
@@ -585,5 +589,90 @@ describe('editing together', () => {
     sync.adoptSave('p1', EARLIER)
     sync.adoptSave('p2', '2027-01-01T00:00:00.000Z')
     expect(sync.state.getState().link?.updatedAt).toBe(LATER)
+  })
+})
+
+describe('saving at the same moment as a teammate', () => {
+  // The "database" refuses the first save: someone else just saved.
+  function refusingOnce() {
+    const api = fakeApi()
+    api.save.mockImplementationOnce(async () => ({ status: 'conflict' }))
+    return api
+  }
+  function setupTogether(api: ReturnType<typeof fakeApi>, together: boolean) {
+    const documents = createDocumentStore()
+    const sync = createCloudSync({
+      documents,
+      api,
+      userId: () => 'me',
+      storage: fakeStorage({ [CLOUD_LINK_KEY]: JSON.stringify(LINK) }),
+      delayMs: 100,
+      together: () => together,
+    })
+    const edit = () =>
+      documents.getState().renameNode(documents.getState().document.rootId, 'X')
+    return { sync, edit }
+  }
+
+  it('tries again with the time of their save, while editing together', async () => {
+    const api = refusingOnce()
+    const { sync, edit } = setupTogether(api, true)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).toHaveBeenCalledTimes(2)
+    expect(api.save.mock.calls[1][2]).toBe('loaded-time')
+    expect(sync.state.getState().status).toBe('saved')
+  })
+
+  it('still asks you to choose when you are not editing together', async () => {
+    const api = refusingOnce()
+    const { sync, edit } = setupTogether(api, false)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(sync.state.getState().status).toBe('conflict')
+  })
+
+  it('gives up after a few tries', async () => {
+    const api = fakeApi()
+    api.save.mockImplementation(async () => ({ status: 'conflict' }))
+    const { sync, edit } = setupTogether(api, true)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).toHaveBeenCalledTimes(3)
+    expect(sync.state.getState().status).toBe('conflict')
+  })
+})
+
+describe('catching up (live editing)', () => {
+  it('loads the saved project of the open design', async () => {
+    const { sync } = setup({ link: LINK })
+    expect(await sync.loadSaved()).toMatchObject({ updatedAt: 'loaded-time' })
+  })
+
+  it('loads nothing without a project, or when it fails', async () => {
+    expect(await setup().sync.loadSaved()).toBeNull()
+    const api = fakeApi()
+    api.load.mockRejectedValueOnce(new CloudError('offline'))
+    expect(await setup({ api, link: LINK }).sync.loadSaved()).toBeNull()
+  })
+
+  it('follows the saved project and saves edits put back on top of it', async () => {
+    const { sync, api } = setup({ link: LINK })
+    sync.caughtUp('t9', true)
+    expect(sync.state.getState().link).toMatchObject({
+      updatedAt: 't9',
+      dirty: true,
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save.mock.calls[0][2]).toBe('t9')
+  })
+
+  it('has nothing to save when no edits were put back', async () => {
+    const { sync, api } = setup({ link: { ...LINK, dirty: true } })
+    sync.caughtUp('t9', false)
+    expect(sync.state.getState().link?.dirty).toBe(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).not.toHaveBeenCalled()
   })
 })

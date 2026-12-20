@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { applyChecked, type Change } from '../model/changes.ts'
 import type { UiDocument } from '../model/types.ts'
 import { copyGraphItems } from '../model/graphClipboard.ts'
 import { createDocumentStore } from './documentStore.ts'
@@ -755,5 +756,77 @@ describe('readOnly', () => {
     store.getState().setReadOnly(false)
     store.getState().renameNode(rootId, 'Changed')
     expect(store.getState().document.nodes[rootId].name).toBe('Changed')
+  })
+})
+
+describe('undo while editing with someone else', () => {
+  // A change a teammate made, as live editing applies it.
+  function theirChange(
+    store: ReturnType<typeof createDocumentStore>,
+    changes: Change[],
+  ) {
+    const next = applyChecked(store.getState().document, changes)
+    store.getState().applyRemote(next, changes)
+  }
+
+  it('undoes your edit and keeps theirs', () => {
+    const store = createDocumentStore()
+    const id = store.getState().addNode('root', 'Frame')
+    store.getState().updateProps(id, { ZIndex: 5 }) // yours
+    theirChange(store, [{ path: ['nodes', id, 'name'], value: 'Theirs' }])
+    store.getState().undo()
+    const node = store.getState().document.nodes[id]
+    expect(node.props.ZIndex).toBeUndefined()
+    expect(node.name).toBe('Theirs')
+  })
+
+  it('redoes your edit and still keeps theirs', () => {
+    const store = createDocumentStore()
+    const id = store.getState().addNode('root', 'Frame')
+    store.getState().updateProps(id, { ZIndex: 5 })
+    store.getState().undo()
+    theirChange(store, [{ path: ['nodes', id, 'name'], value: 'Theirs' }])
+    store.getState().redo()
+    const node = store.getState().document.nodes[id]
+    expect(node.props.ZIndex).toBe(5)
+    expect(node.name).toBe('Theirs')
+  })
+
+  it("never undoes a teammate's edit", () => {
+    const store = createDocumentStore()
+    const id = store.getState().addNode('root', 'Frame')
+    theirChange(store, [{ path: ['nodes', id, 'name'], value: 'Theirs' }])
+    store.getState().undo() // undoes adding the frame, the only edit of yours
+    expect(store.getState().document.nodes[id]).toBeUndefined()
+    expect(store.getState().past).toHaveLength(0)
+  })
+
+  it('passes over an edit to an element they deleted', () => {
+    const store = createDocumentStore()
+    const kept = store.getState().addNode('root', 'Frame')
+    const gone = store.getState().addNode('root', 'Frame')
+    store.getState().updateProps(kept, { ZIndex: 1 })
+    store.getState().updateProps(gone, { ZIndex: 2 })
+    theirChange(store, [{ path: ['nodes', gone] }])
+    theirChange(store, [{ path: ['nodes', kept, 'name'], value: 'Kept' }])
+    // The newest step (an edit to the deleted element) has nothing left
+    // to undo, so the edit before it is undone.
+    store.getState().undo()
+    expect(store.getState().document.nodes[kept].props.ZIndex).toBeUndefined()
+    expect(store.getState().document.nodes[kept].name).toBe('Kept')
+  })
+
+  it('keeps their change out of the undo step of a drag under way', () => {
+    const store = createDocumentStore()
+    const id = store.getState().addNode('root', 'Frame')
+    store.getState().beginGroup()
+    store.getState().updateProps(id, { ZIndex: 1 })
+    theirChange(store, [{ path: ['nodes', id, 'name'], value: 'Theirs' }])
+    store.getState().updateProps(id, { ZIndex: 2 })
+    store.getState().endGroup()
+    store.getState().undo()
+    const node = store.getState().document.nodes[id]
+    expect(node.props.ZIndex).toBeUndefined()
+    expect(node.name).toBe('Theirs')
   })
 })

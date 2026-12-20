@@ -15,9 +15,9 @@ import {
 } from '../cloud/presence.ts'
 import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
-import { cloud, setAfterSave } from './cloud.ts'
+import { cloud, together } from './cloud.ts'
 import { useDocumentStore } from './documentStore.ts'
-import { createLiveEdits } from './liveEdits.ts'
+import { createLiveEdits, HELLO_EVENT } from './liveEdits.ts'
 import { useShareView } from './shareView.ts'
 import { useViewStore } from './viewStore.ts'
 
@@ -101,20 +101,29 @@ export function startPresence() {
   let channel: ProjectChannel | null = null
   let lastSent: PointerNote | null = null
   const sender = latestOnly<PointerNote>(
-    (note) => channel?.send(POINTER_EVENT, note),
+    (note) => void channel?.send(POINTER_EVENT, note),
     POINTER_EVERY_MS,
   )
 
   // Your edits go out on the channel, and the others' come in from it.
   const edits = createLiveEdits({
     documents: useDocumentStore,
-    send: (event, payload) => channel?.send(event, payload),
+    send: (event, payload) =>
+      channel?.send(event, payload) ?? Promise.resolve(false),
+    // Catching up after joining or a dropped connection: the saved project
+    // is loaded again (store/liveEdits.ts).
+    loadSaved: () => sync.loadSaved(),
+    hasUnsaved: () => sync.state.getState().link?.dirty === true,
+    onCaughtUp: (updatedAt, unsaved) => sync.caughtUp(updatedAt, unsaved),
   })
   // After you save, the others are told the save's time, so their next
   // save follows yours instead of being refused (cloudSync's adoptSave).
-  setAfterSave((projectId, updatedAt) => {
-    if (projectId === joined) channel?.send(SAVED_EVENT, { updatedAt })
-  })
+  together.afterSave = (projectId, updatedAt, saved) => {
+    if (projectId !== joined) return
+    edits.saved(saved)
+    void channel?.send(SAVED_EVENT, { updatedAt })
+  }
+  together.isLive = edits.isLive
 
   // Your pointer and selection, as the others should see them now.
   announce = (force = false) => {
@@ -177,13 +186,16 @@ export function startPresence() {
         },
         onConnected(connected) {
           if (joined !== target) return
-          // Edits are only sent and applied while connected.
+          // Edits are only sent and applied while connected. After a
+          // dropped connection, start catches up on what was missed.
           if (connected) edits.start()
-          else edits.stop()
+          else edits.pause()
         },
         onMessage(event, payload) {
           if (joined !== target) return
           if (event === CHANGES_EVENT) return edits.receive(payload)
+          // Someone joined: they're sent your unsaved edits once more.
+          if (event === HELLO_EVENT) return edits.sendUnsaved()
           if (event === SAVED_EVENT) {
             const saved = readSaved(payload)
             if (saved) sync.adoptSave(target, saved.updatedAt)
