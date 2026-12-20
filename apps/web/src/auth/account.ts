@@ -24,18 +24,17 @@ export const PROVIDERS: readonly ProviderInfo[] = [
  * true, ... }`). A provider that isn't turned on would send the user to an
  * error page, so the menu shows it as "Not set up yet" instead.
  *
- * Custom providers like Roblox may be listed under their full name or not at
- * all; to be confirmed once Roblox is set up (see docs/supabase-setup.md).
+ * Custom providers like Roblox aren't listed there at all (checked in build
+ * 80, Dec 2026), so Roblox is offered whenever the settings can be read:
+ * Udimo's Supabase project has it set up (docs/supabase-setup.md).
  */
 export function enabledProviders(settings: unknown): Set<ProviderId> {
   const on = new Set<ProviderId>()
   if (!isObject(settings) || !isObject(settings.external)) return on
   const external = settings.external
+  on.add('custom:roblox')
   if (external.github === true) on.add('github')
   if (external.google === true) on.add('google')
-  if (external['custom:roblox'] === true || external.roblox === true) {
-    on.add('custom:roblox')
-  }
   return on
 }
 
@@ -49,6 +48,18 @@ export interface Account {
   avatarUrl: string | null
   /** Which provider they signed in with this time. */
   provider: string | null
+  /** The Roblox account linked to this one (or signed in with), if any. */
+  roblox: RobloxAccount | null
+  /** How many ways this account can sign in (GitHub, Roblox, ...). */
+  identityCount: number
+}
+
+/** A Roblox account, as its sign-in identity describes it. */
+export interface RobloxAccount {
+  /** Roblox's user id (`sub`): the one thing about it that never changes. */
+  userId: string
+  username: string | null
+  displayName: string | null
 }
 
 /** The parts of a Supabase user this needs (its `User` type has many more). */
@@ -57,6 +68,11 @@ export interface UserLike {
   email?: string
   user_metadata?: Record<string, unknown>
   app_metadata?: Record<string, unknown>
+  /** Each way this account can sign in, with what that provider said. */
+  identities?: {
+    provider: string
+    identity_data?: Record<string, unknown>
+  }[]
 }
 
 /**
@@ -84,7 +100,47 @@ export function describeAccount(user: UserLike): Account {
     detail: detail ?? null,
     avatarUrl: firstText(meta.avatar_url, meta.picture),
     provider: firstText(user.app_metadata?.provider),
+    roblox: robloxOf(user),
+    identityCount: user.identities?.length ?? 0,
   }
+}
+
+/** The Roblox identity on this account, if one is linked. */
+function robloxOf(user: UserLike): RobloxAccount | null {
+  const identity = user.identities?.find(
+    (each) => each.provider === ROBLOX_PROVIDER,
+  )
+  if (!identity) return null
+  const data = identity.identity_data ?? {}
+  const userId = firstText(data.sub, data.provider_id)
+  if (!userId) return null
+  return {
+    userId,
+    username: firstText(data.preferred_username, data.nickname),
+    displayName: firstText(data.name, data.full_name),
+  }
+}
+
+export const ROBLOX_PROVIDER: ProviderId = 'custom:roblox'
+
+/** Whether Roblox features (images by asset ID, uploads) can be used. */
+export type RobloxAccess =
+  { ok: true; roblox: RobloxAccount } | { ok: false; reason: string }
+
+/**
+ * Roblox features need a Roblox account: signed in with one, or linked to
+ * a GitHub or Google account in Account settings. When they can't be used,
+ * `reason` says why, in a line the editor shows beside the locked feature.
+ */
+export function robloxAccess(account: Account | null): RobloxAccess {
+  if (!account) return { ok: false, reason: 'Sign in with Roblox to use this.' }
+  if (!account.roblox) {
+    return {
+      ok: false,
+      reason: 'Link a Roblox account in Account settings to use this.',
+    }
+  }
+  return { ok: true, roblox: account.roblox }
 }
 
 const ERROR_KEYS = ['error', 'error_code', 'error_description']
@@ -100,6 +156,10 @@ export function readSignInError(search: string, hash: string): string | null {
     if (!params.has('error') && !params.has('error_description')) continue
     if (params.get('error') === 'access_denied') {
       return 'Sign-in was cancelled.'
+    }
+    // Linking a Roblox account that another Udimo account already has.
+    if (params.get('error_code') === 'identity_already_exists') {
+      return 'That account is already linked to another Udimo account.'
     }
     const reason = params.get('error_description') ?? params.get('error')
     return `Couldn't sign in: ${reason}`
