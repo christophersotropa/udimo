@@ -1,4 +1,5 @@
 import { Canvas } from '../editor/canvas/Canvas.tsx'
+import { CommentsPanel } from '../editor/comments/CommentsPanel.tsx'
 import { ContextMenu } from '../editor/menus/ContextMenu.tsx'
 import { ExplorerPanel } from '../editor/panels/ExplorerPanel.tsx'
 import { PropertiesPanel } from '../editor/panels/PropertiesPanel.tsx'
@@ -97,7 +98,7 @@ function Editor({
       >
         <ExplorerPanel />
         <div
-          className="grid min-h-0 min-w-0"
+          className="relative grid min-h-0 min-w-0"
           style={{ gridColumn: canvasColumn(panels), gridRow: '1 / 3' }}
         >
           {/* Design: the UI's canvas. Logic: its graph (Explorer and
@@ -115,6 +116,8 @@ function Editor({
               <LogicEditor />
             </Suspense>
           )}
+          {/* Floats over the right edge of the canvas while open. */}
+          <CommentsPanel />
         </div>
         <PropertiesPanel />
         {/* Each side's resize edge, the full height of the workspace. */}

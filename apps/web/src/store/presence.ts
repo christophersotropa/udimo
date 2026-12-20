@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { COMMENTS_EVENT } from '../cloud/comments.ts'
 import { CHANGES_EVENT, readSaved, SAVED_EVENT } from '../cloud/edits.ts'
 import { ACCESS_EVENT, readAccessNote } from '../cloud/members.ts'
 import {
@@ -17,6 +18,7 @@ import {
 import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
 import { cloud, together } from './cloud.ts'
+import { commentsLink, reloadComments, showCommentsOf } from './comments.ts'
 import { useDocumentStore } from './documentStore.ts'
 import { createLiveEdits, HELLO_EVENT } from './liveEdits.ts'
 import { useShareView } from './shareView.ts'
@@ -27,7 +29,8 @@ import { useViewStore } from './viewStore.ts'
 // Both come from the project's live channel (cloud/presence.ts); this file
 // decides when to be on a channel and which one, and sends your own
 // pointer and selection to it. The same channel carries everyone's edits
-// (store/liveEdits.ts) and a note after each save.
+// (store/liveEdits.ts), a note after each save, and a note when comments
+// change (store/comments.ts).
 
 interface PresenceState {
   people: Person[]
@@ -138,6 +141,7 @@ export function startPresence() {
   }
   together.isLive = edits.isLive
   sendToProject = (event, payload) => void channel?.send(event, payload)
+  commentsLink.announce = () => sendToProject(COMMENTS_EVENT, {})
 
   // Your pointer and selection, as the others should see them now.
   announce = (force = false) => {
@@ -174,6 +178,8 @@ export function startPresence() {
     lastSent = null
     joined = target
     usePresence.setState({ people: [], pointers: {} })
+    // Comments come with the channel: same project, same people.
+    showCommentsOf(target && account ? target : null)
     if (!target || !account) return
     const me = account.id
     channel = joinProjectChannel(
@@ -202,14 +208,18 @@ export function startPresence() {
           if (joined !== target) return
           // Edits are only sent and applied while connected. After a
           // dropped connection, start catches up on what was missed.
-          if (connected) edits.start()
-          else edits.pause()
+          if (connected) {
+            edits.start()
+            // Comment notes sent while away were missed: load them again.
+            void reloadComments()
+          } else edits.pause()
         },
         onMessage(event, payload) {
           if (joined !== target) return
           if (event === CHANGES_EVENT) return edits.receive(payload)
           // Someone joined: they're sent your unsaved edits once more.
           if (event === HELLO_EVENT) return edits.sendUnsaved()
+          if (event === COMMENTS_EVENT) return void reloadComments()
           if (event === ACCESS_EVENT) {
             // The owner removed someone. If it's you, ask the database:
             // when it agrees, the design is unlinked and the channel left
