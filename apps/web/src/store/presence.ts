@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { CHANGES_EVENT, readSaved, SAVED_EVENT } from '../cloud/edits.ts'
 import {
   latestOnly,
   MAX_SELECTION,
@@ -14,8 +15,9 @@ import {
 } from '../cloud/presence.ts'
 import { supabase } from '../lib/supabase.ts'
 import { useAuthStore } from './authStore.ts'
-import { cloud } from './cloud.ts'
+import { cloud, setAfterSave } from './cloud.ts'
 import { useDocumentStore } from './documentStore.ts'
+import { createLiveEdits } from './liveEdits.ts'
 import { useShareView } from './shareView.ts'
 import { useViewStore } from './viewStore.ts'
 
@@ -23,7 +25,8 @@ import { useViewStore } from './viewStore.ts'
 // their pointers and selections are (editor/canvas/RemotePointers.tsx).
 // Both come from the project's live channel (cloud/presence.ts); this file
 // decides when to be on a channel and which one, and sends your own
-// pointer and selection to it.
+// pointer and selection to it. The same channel carries everyone's edits
+// (store/liveEdits.ts) and a note after each save.
 
 interface PresenceState {
   people: Person[]
@@ -102,6 +105,17 @@ export function startPresence() {
     POINTER_EVERY_MS,
   )
 
+  // Your edits go out on the channel, and the others' come in from it.
+  const edits = createLiveEdits({
+    documents: useDocumentStore,
+    send: (event, payload) => channel?.send(event, payload),
+  })
+  // After you save, the others are told the save's time, so their next
+  // save follows yours instead of being refused (cloudSync's adoptSave).
+  setAfterSave((projectId, updatedAt) => {
+    if (projectId === joined) channel?.send(SAVED_EVENT, { updatedAt })
+  })
+
   // Your pointer and selection, as the others should see them now.
   announce = (force = false) => {
     const userId = useAuthStore.getState().account?.id
@@ -130,6 +144,7 @@ export function startPresence() {
       useShareView.getState().view !== null,
     )
     if (target === joined) return
+    edits.stop()
     channel?.leave()
     channel = null
     sender.cancel()
@@ -160,8 +175,21 @@ export function startPresence() {
           // if nothing changed since the last message.
           if (arrived) announce(true)
         },
+        onConnected(connected) {
+          if (joined !== target) return
+          // Edits are only sent and applied while connected.
+          if (connected) edits.start()
+          else edits.stop()
+        },
         onMessage(event, payload) {
-          if (joined !== target || event !== POINTER_EVENT) return
+          if (joined !== target) return
+          if (event === CHANGES_EVENT) return edits.receive(payload)
+          if (event === SAVED_EVENT) {
+            const saved = readSaved(payload)
+            if (saved) sync.adoptSave(target, saved.updatedAt)
+            return
+          }
+          if (event !== POINTER_EVENT) return
           const note = readPointer(payload)
           if (!note || note.userId === me) return
           usePresence.setState((state) => ({

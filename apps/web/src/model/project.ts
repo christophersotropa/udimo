@@ -437,11 +437,20 @@ function isImageKey(value: unknown): value is string {
 
 // The preview pictures (see UiNode.previewImage), each checked: a sensible
 // name and size, and a picture written out in the file, never a link.
-function readImages(value: unknown): Record<string, PreviewImage> {
+function readImages(
+  value: unknown,
+  known?: Record<string, PreviewImage>,
+): Record<string, PreviewImage> {
   if (value === undefined) return {}
   if (!isRecord(value)) fail('The project has a broken list of images.')
   const images: Record<string, PreviewImage> = {}
   for (const [key, raw] of Object.entries(value)) {
+    // Already checked (see checkDocument): a picture is long, so it isn't
+    // read through again.
+    if (known && Object.hasOwn(known, key) && known[key] === raw) {
+      images[key] = known[key]
+      continue
+    }
     const ok =
       isImageKey(key) &&
       isRecord(raw) &&
@@ -699,7 +708,24 @@ function readVariables(
   return variables
 }
 
-function readDocument(value: unknown): UiDocument {
+/**
+ * Checks a document that didn't come from a file: one built from changes
+ * another browser sent (model/changes.ts). The same rules as a project
+ * file, and the same ProjectFileError when it breaks them. `knownImages`
+ * are pictures that were checked before: one that is the very same object
+ * is not checked again.
+ */
+export function checkDocument(
+  value: unknown,
+  knownImages?: Record<string, PreviewImage>,
+): UiDocument {
+  return readDocument(value, knownImages)
+}
+
+function readDocument(
+  value: unknown,
+  knownImages?: Record<string, PreviewImage>,
+): UiDocument {
   if (!isRecord(value) || !isRecord(value.nodes) || !isString(value.rootId)) {
     fail('The project has no document in it.')
   }
@@ -742,7 +768,7 @@ function readDocument(value: unknown): UiDocument {
 
   // Preview pictures. An element pointing at a picture that isn't there
   // just shows no preview (it's editor-only, nothing to lose).
-  const images = readImages(value.images)
+  const images = readImages(value.images, knownImages)
   for (const node of Object.values(nodes)) {
     if (node.previewImage && !Object.hasOwn(images, node.previewImage)) {
       delete node.previewImage
