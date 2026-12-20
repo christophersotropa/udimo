@@ -4,7 +4,12 @@ import { createEmptyDocument } from '../model/document.ts'
 import { serializeProject } from '../model/project.ts'
 import { AUTOSAVE_KEY } from '../store/autosave.ts'
 import { CLOUD_LINK_KEY } from '../store/cloudSync.ts'
-import { readDeviceDesign, wouldLoseWork } from './deviceDesign.ts'
+import {
+  forgetDeviceDesign,
+  readDeviceDesign,
+  unlinkDeviceDesign,
+  wouldLoseWork,
+} from './deviceDesign.ts'
 
 function storageWith(values: Record<string, string>) {
   return { getItem: (key: string) => values[key] ?? null }
@@ -77,6 +82,40 @@ describe('wouldLoseWork', () => {
 
   it('is true when something else would replace unsaved work', () => {
     expect(wouldLoseWork(unsaved, { kind: 'blank' })).toBe(true)
+    expect(wouldLoseWork(unsaved, { kind: 'template', id: 'shop' })).toBe(true)
     expect(wouldLoseWork(unsaved, { kind: 'project', id: 'p2' })).toBe(true)
+  })
+})
+
+describe('deleting', () => {
+  // A storage that can be read and removed from, starting with a cloud
+  // project open on this device.
+  function linkedStorage() {
+    const values: Record<string, string> = {
+      [AUTOSAVE_KEY]: sample,
+      [CLOUD_LINK_KEY]: link(false),
+    }
+    return {
+      getItem: (key: string) => values[key] ?? null,
+      removeItem: (key: string) => {
+        delete values[key]
+      },
+    }
+  }
+
+  it('forgetDeviceDesign leaves no design behind', () => {
+    const storage = linkedStorage()
+    forgetDeviceDesign(storage)
+    expect(readDeviceDesign(storage)).toBeNull()
+  })
+
+  it('unlinkDeviceDesign keeps the design, now only on this device', () => {
+    const storage = linkedStorage()
+    unlinkDeviceDesign(storage)
+    expect(readDeviceDesign(storage)).toMatchObject({
+      name: 'ShopGui',
+      projectId: null,
+      unsaved: true,
+    })
   })
 })

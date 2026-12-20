@@ -1,13 +1,13 @@
-import { color3FromRgb } from '../lib/color.ts'
-import type { FontFace } from '../model/fonts.ts'
-import type { NodeId, UiDocument } from '../model/types.ts'
-import { createDocumentStore } from '../store/documentStore.ts'
+import { color3FromRgb } from '../../lib/color.ts'
+import type { FontFace } from '../../model/fonts.ts'
+import type { NodeId, UiDocument } from '../../model/types.ts'
+import { createDocumentStore } from '../../store/documentStore.ts'
 
-// The shop on the landing page, as a real Udimo document. The page draws the
-// same design by hand in HTML (index.html, landing.css) so it loads without
-// the editor's code; this file is the source of truth for it. The numbers
-// and code samples the page shows come from exporting this document, and
-// demoDocument.test.ts fails if the two drift apart.
+// The Shop template, and the shop on the landing page. The landing page
+// draws the same design by hand in HTML (index.html, landing.css) so it
+// loads without the editor's code; this file is the source of truth for
+// it. The numbers and code samples the page shows come from exporting this
+// document, and landing/demoDocument.test.ts fails if the two drift apart.
 //
 // Plain placeholder shapes, no game art. Built with a throwaway store, so it
 // follows the same rules as any edit (like app/sampleDocument.ts).
@@ -84,6 +84,10 @@ export function createShopDemo(): UiDocument {
     BackgroundColor3: color3FromRgb(34, 28, 72),
   })
   corner(shop, 24)
+  // On a big screen 60% is wider than four cards need, so the window stops
+  // growing at the size that fits them.
+  addModifier(shop, 'UISizeConstraint')
+  updateModifier(shop, 'UISizeConstraint', { MaxSize: { x: 768, y: 452 } })
   addModifier(shop, 'UIStroke')
   updateModifier(shop, 'UIStroke', {
     Color: color3FromRgb(126, 108, 255),

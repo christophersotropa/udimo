@@ -1,7 +1,7 @@
 import type { EditorRequest } from '../app/editorRequest.ts'
 import type { UiDocument } from '../model/types.ts'
-import { loadAutosave } from '../store/autosave.ts'
-import { readLink } from '../store/cloudSync.ts'
+import { AUTOSAVE_KEY, loadAutosave } from '../store/autosave.ts'
+import { CLOUD_LINK_KEY, readLink } from '../store/cloudSync.ts'
 
 // The design kept in this browser (the editor's autosave), as the dashboard
 // sees it. The editor holds one design at a time: opening another one
@@ -12,6 +12,8 @@ type Storage = Pick<globalThis.Storage, 'getItem'>
 
 export interface DeviceDesign {
   name: string
+  /** The design itself, for its card's picture. */
+  document: UiDocument
   /** How many elements it has (the ScreenGui itself not counted). */
   elements: number
   /** The cloud project it is, when it is one. */
@@ -29,6 +31,7 @@ export function readDeviceDesign(storage: Storage | null): DeviceDesign | null {
   const elements = countElements(document)
   return {
     name: document.nodes[document.rootId].name,
+    document,
     elements,
     projectId: link?.projectId ?? null,
     unsaved: elements > 0 && (!link || link.dirty),
@@ -37,7 +40,7 @@ export function readDeviceDesign(storage: Storage | null): DeviceDesign | null {
 
 /** Whether opening `request` would replace work that isn't saved anywhere. */
 export function wouldLoseWork(
-  device: DeviceDesign | null,
+  device: Pick<DeviceDesign, 'unsaved' | 'projectId'> | null,
   request: EditorRequest,
 ): boolean {
   if (!device?.unsaved) return false
@@ -46,6 +49,27 @@ export function wouldLoseWork(
     return false
   }
   return true
+}
+
+/**
+ * Deletes this browser's design. The next visit to the editor starts as a
+ * first visit does.
+ */
+export function forgetDeviceDesign(
+  storage: Pick<globalThis.Storage, 'removeItem'>,
+) {
+  storage.removeItem(AUTOSAVE_KEY)
+  storage.removeItem(CLOUD_LINK_KEY)
+}
+
+/**
+ * Forgets which cloud project this browser's design is (after that project
+ * was deleted). The design itself stays, now only on this device.
+ */
+export function unlinkDeviceDesign(
+  storage: Pick<globalThis.Storage, 'removeItem'>,
+) {
+  storage.removeItem(CLOUD_LINK_KEY)
 }
 
 function countElements(document: UiDocument): number {

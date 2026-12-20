@@ -9,6 +9,7 @@ describe('editorUrl', () => {
   it('makes the address for each request', () => {
     expect(editorUrl({ kind: 'device' })).toBe('/edit')
     expect(editorUrl({ kind: 'blank' })).toBe('/edit?new=blank')
+    expect(editorUrl({ kind: 'template', id: 'shop' })).toBe('/edit?new=shop')
     expect(editorUrl({ kind: 'project', id: 'a1b2' })).toBe(
       '/edit?project=a1b2',
     )
@@ -24,6 +25,7 @@ describe('readEditorRequest', () => {
   it('reads back what editorUrl wrote', () => {
     for (const request of [
       { kind: 'blank' } as const,
+      { kind: 'template', id: 'daily-reward' } as const,
       { kind: 'project', id: 'a&b' } as const,
     ]) {
       const search = editorUrl(request).slice('/edit'.length)
@@ -32,7 +34,7 @@ describe('readEditorRequest', () => {
   })
   it('is null for a plain visit, or something it does not know', () => {
     expect(readEditorRequest('')).toBeNull()
-    expect(readEditorRequest('?new=shop')).toBeNull()
+    expect(readEditorRequest('?new=')).toBeNull()
     expect(readEditorRequest('?project=')).toBeNull()
     expect(readEditorRequest('?share=abc')).toBeNull()
   })

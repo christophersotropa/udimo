@@ -92,6 +92,11 @@
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
+/* Native <dialog> (editor/ui/Dialog.tsx): the dimmed layer behind it. */
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
 /* The game screen's background: a checkerboard, the usual way design tools
    show "nothing here yet" (the game world goes behind your UI). It's on the
    unscaled box around the screen (Canvas.tsx), so the tile is always a
