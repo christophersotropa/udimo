@@ -93,6 +93,11 @@ export interface CloudSyncOptions {
    * whose design isn't the linked project's and must never be saved over it.
    */
   paused?: () => boolean
+  /**
+   * Called after each save with the time the database gave it, so the
+   * other people in the project can be told (see adoptSave).
+   */
+  onSaved?: (projectId: string, updatedAt: string) => void
 }
 
 export const CLOUD_LINK_KEY = 'udimo:cloud-link'
@@ -118,6 +123,7 @@ export function createCloudSync({
   thumbnailEveryMs = THUMBNAIL_EVERY_MS,
   versionEveryMs = VERSION_EVERY_MS,
   paused = () => false,
+  onSaved,
 }: CloudSyncOptions) {
   const state: StoreApi<CloudState> = createStore<CloudState>()(() => ({
     link: readLink(storage),
@@ -128,6 +134,7 @@ export function createCloudSync({
   let timer: ReturnType<typeof setTimeout> | undefined
   let saving = false // a save request is on its way
   let again = false // edits came in during it: save once more after
+  let editedSince = false // you edited since the last save began
   let creating = false // a new project is being made (Save to cloud)
   // When the open project's picture was last updated; null means not since
   // it was opened, so the next save updates it.
@@ -205,6 +212,7 @@ export function createCloudSync({
     }
     saving = true
     again = false
+    editedSince = false
     const document = documents.getState().document
     state.setState({ status: 'saving', error: null })
     try {
@@ -225,13 +233,17 @@ export function createCloudSync({
         return
       }
       if (kind) await addVersion(link.projectId, document, kind, taken)
-      const changedSince = documents.getState().document !== document
+      // Edits of your own made while it was saving still need a save. (A
+      // teammate's don't: their browser saves those.)
+      const changedSince =
+        editedSince && documents.getState().document !== document
       setLink({
         ...link,
         updatedAt: result.project.updatedAt,
         dirty: changedSince,
       })
       state.setState({ status: 'saved' })
+      onSaved?.(link.projectId, result.project.updatedAt)
       if (changedSince || again) schedule()
     } catch (error) {
       if (get().link?.projectId !== link.projectId) return
@@ -246,7 +258,10 @@ export function createCloudSync({
   // document, so they're skipped, like local autosave.
   const unsubscribe = documents.subscribe((now, before) => {
     if (now.document === before.document) return
+    // A change someone else made (live editing): their browser saves it.
+    if (now.document === now.remoteDocument) return
     if (paused()) return // a shared link's design: not this project's
+    editedSince = true
     // Marked even while signed out, so signing back in saves it (resume).
     const { link, status } = get()
     if (!link || status === 'conflict') return
@@ -373,6 +388,19 @@ export function createCloudSync({
     if (link?.dirty) schedule()
   }
 
+  /**
+   * Someone else in the project saved it, at `updatedAt`. Their save held
+   * your edits too (they arrive live), so your next save should follow
+   * theirs instead of being refused as a conflict.
+   */
+  function adoptSave(projectId: string, updatedAt: string) {
+    const { link, status } = get()
+    if (!link || link.projectId !== projectId || status === 'conflict') return
+    // Only ever forwards: a note that arrives late must not undo a newer one.
+    if (!(Date.parse(updatedAt) > Date.parse(link.updatedAt))) return
+    setLink({ ...link, updatedAt })
+  }
+
   /** Stops listening; for tests. */
   function stop() {
     clearTimeout(timer)
@@ -388,6 +416,7 @@ export function createCloudSync({
     restore,
     unlink,
     resume,
+    adoptSave,
     stop,
   }
 }

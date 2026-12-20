@@ -134,7 +134,8 @@ export interface ProjectChannel {
  *
  * `onPeople` is called with everyone there (you included) each time the
  * list changes. `onMessage` is called with each message someone else sends
- * (you don't receive your own).
+ * (you don't receive your own). `onConnected` is called when messages can
+ * be sent, and again when they no longer can.
  *
  * If the connection drops, Realtime reconnects and joins again by itself,
  * and you're announced again. If the database refuses (you're not in the
@@ -147,6 +148,8 @@ export function joinProjectChannel(
   handlers: {
     onPeople: (people: Person[]) => void
     onMessage?: (event: string, payload: unknown) => void
+    /** Called when the channel connects (true) or loses its connection. */
+    onConnected?: (connected: boolean) => void
   },
   now: () => number = Date.now,
 ): ProjectChannel {
@@ -168,7 +171,9 @@ export function joinProjectChannel(
       handlers.onMessage?.(message.event, message.payload)
     })
     .subscribe((status) => {
+      const was = connected
       connected = status === 'SUBSCRIBED'
+      if (connected !== was) handlers.onConnected?.(connected)
       // Joined (or joined again after a reconnect): say who you are.
       if (connected) void channel.track({ ...me, joinedAt })
     })

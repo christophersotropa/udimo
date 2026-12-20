@@ -85,6 +85,13 @@ export type DocumentState = {
   // Replaces the whole document, e.g. when opening a project file.
   // Also clears the undo history.
   loadDocument: (document: UiDocument) => void
+  // Live editing (store/liveEdits.ts): swaps in the document after a change
+  // someone else made. Not an undo step (undo is for your own edits), and
+  // it works while view only is on. `remoteDocument` is that document for
+  // as long as it's the current one, so code that reacts to edits (cloud
+  // saving) can tell theirs from yours; any edit of your own clears it.
+  applyRemote: (document: UiDocument) => void
+  remoteDocument: UiDocument | null
   // View only (a shared link): every edit is ignored until it's turned off.
   // Selecting, copying and exporting still work.
   readOnly: boolean
@@ -275,6 +282,7 @@ export function createDocumentStore(
 
         set((state) => {
           state.document = after
+          state.remoteDocument = null
           if (groupStart === null) pushHistory(state, before)
           keepExistingSelection(state)
         })
@@ -282,6 +290,7 @@ export function createDocumentStore(
 
       return {
         document: initialDocument,
+        remoteDocument: null,
         selection: [],
         keyframeCapture: null,
         setKeyframeCapture: (keyframeCapture) => set({ keyframeCapture }),
@@ -335,6 +344,7 @@ export function createDocumentStore(
             if (!previous) return
             state.future.push(state.document)
             state.document = previous
+            state.remoteDocument = null
             keepExistingSelection(state)
           })
         },
@@ -346,6 +356,7 @@ export function createDocumentStore(
             if (!next) return
             state.past.push(state.document)
             state.document = next
+            state.remoteDocument = null
             keepExistingSelection(state)
           })
         },
@@ -368,9 +379,19 @@ export function createDocumentStore(
           groupStart = null
           set((state) => {
             state.document = document
+            state.remoteDocument = null
             state.selection = [] // old ids mean nothing in the new document
             state.past = []
             state.future = []
+          })
+        },
+
+        applyRemote: (document) => {
+          if (document === get().document) return
+          set((state) => {
+            state.document = document
+            state.remoteDocument = document
+            keepExistingSelection(state) // they may have deleted it
           })
         },
 

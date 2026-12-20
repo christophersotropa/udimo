@@ -15,6 +15,14 @@ import { useDocumentStore } from './documentStore.ts'
 // copy of Udimo has no Supabase project: then there are no cloud features.
 const client = supabase
 
+// Called after each cloud save. store/presence.ts sets it, to tell the
+// other people in the project (this file can't import that one: it
+// imports this).
+let afterSave: (projectId: string, updatedAt: string) => void = () => {}
+export function setAfterSave(listener: typeof afterSave) {
+  afterSave = listener
+}
+
 export const cloud = client
   ? createCloudSync({
       documents: useDocumentStore,
@@ -33,6 +41,7 @@ export const cloud = client
       thumbnail: captureThumbnail,
       // A shared link's design is someone else's: never saved as yours.
       paused: viewingShared,
+      onSaved: (projectId, updatedAt) => afterSave(projectId, updatedAt),
     })
   : null
 

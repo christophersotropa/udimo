@@ -511,3 +511,79 @@ describe('paused (viewing a shared link)', () => {
     expect(api.save).not.toHaveBeenCalled() // nothing was marked unsaved
   })
 })
+
+describe('editing together', () => {
+  const EARLIER = '2026-12-20T10:00:00.000Z'
+  const LATER = '2026-12-20T10:05:00.000Z'
+  const link = { ...LINK, updatedAt: EARLIER }
+  // A change someone else made, as live editing applies it.
+  const theirEdit = (documents: ReturnType<typeof createDocumentStore>) =>
+    documents.getState().applyRemote(named('Theirs'))
+
+  it("doesn't save a change someone else made: their browser does", async () => {
+    const { sync, api, documents } = setup({ link })
+    theirEdit(documents)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).not.toHaveBeenCalled()
+    expect(sync.state.getState().link?.dirty).toBe(false)
+  })
+
+  it('still saves your own edit made after theirs', async () => {
+    const { api, documents, edit } = setup({ link })
+    theirEdit(documents)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves again after undoing back to a document that was theirs', async () => {
+    const { api, documents, edit } = setup({ link })
+    theirEdit(documents)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    documents.getState().undo()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).toHaveBeenCalledTimes(2)
+  })
+
+  it("doesn't save again for their change that arrived during your save", async () => {
+    const { api, documents, edit } = setup({ link })
+    edit()
+    await vi.advanceTimersByTimeAsync(100) // your save begins
+    theirEdit(documents)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells whoever is listening after each save', async () => {
+    const documents = createDocumentStore()
+    const onSaved = vi.fn()
+    createCloudSync({
+      documents,
+      api: fakeApi(),
+      userId: () => 'me',
+      storage: fakeStorage({ [CLOUD_LINK_KEY]: JSON.stringify(LINK) }),
+      delayMs: 100,
+      onSaved,
+    })
+    documents.getState().renameNode(documents.getState().document.rootId, 'New')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onSaved).toHaveBeenCalledWith('p1', 't1')
+  })
+
+  it("follows someone else's save, so the next one isn't refused", async () => {
+    const { sync, api, edit } = setup({ link })
+    sync.adoptSave('p1', LATER)
+    expect(sync.state.getState().link?.updatedAt).toBe(LATER)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save.mock.calls[0][2]).toBe(LATER)
+  })
+
+  it('ignores a note that is older, or about another project', () => {
+    const { sync } = setup({ link: { ...LINK, updatedAt: LATER } })
+    sync.adoptSave('p1', EARLIER)
+    sync.adoptSave('p2', '2027-01-01T00:00:00.000Z')
+    expect(sync.state.getState().link?.updatedAt).toBe(LATER)
+  })
+})
