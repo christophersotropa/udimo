@@ -4,6 +4,7 @@ import { immer } from 'zustand/middleware/immer'
 import { createId } from '../lib/ids.ts'
 import { newAnimationName, withValueAt } from '../model/animations.ts'
 import type { GraphFragment } from '../model/graphClipboard.ts'
+import { applyChecked, type Change, diffDocuments } from '../model/changes.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import {
   canConnect,
@@ -62,10 +63,11 @@ export type DocumentState = {
   // there. Editor state, like the selection: never saved or undone.
   keyframeCapture: { animation: string; time: number } | null
   setKeyframeCapture: (capture: DocumentState['keyframeCapture']) => void
-  // Undo history: earlier versions of the document (newest last), and the
-  // versions you've undone, ready for redo (newest last).
-  past: UiDocument[]
-  future: UiDocument[]
+  // Undo history: your edits (newest last), and the ones you've undone,
+  // ready for redo (newest last). Only your own edits are in it, never a
+  // teammate's (see UndoStep).
+  past: UndoStep[]
+  future: UndoStep[]
 
   // Selects one element. With `additive` (Shift-click) it's added to the
   // selection instead, or removed if it was already selected.
@@ -90,7 +92,9 @@ export type DocumentState = {
   // it works while view only is on. `remoteDocument` is that document for
   // as long as it's the current one, so code that reacts to edits (cloud
   // saving) can tell theirs from yours; any edit of your own clears it.
-  applyRemote: (document: UiDocument) => void
+  // `changes` are what they changed: a drag of yours that's under way
+  // (see beginGroup) then still undoes as only your part.
+  applyRemote: (document: UiDocument, changes?: Change[]) => void
   remoteDocument: UiDocument | null
   // View only (a shared link): every edit is ignored until it's turned off.
   // Selecting, copying and exporting still work.
@@ -209,6 +213,28 @@ export type DocumentState = {
   deleteAnimation: (id: string) => void
 }
 
+// One edit of yours: the document just before it and just after it.
+//
+// Working alone, undo simply puts `before` back. But if a teammate has
+// changed the design since (live editing), putting an old version back
+// would throw their work away too. So then undo works out what your edit
+// changed (model/changes.ts) and reverses only that, on top of the
+// document as it is now.
+export type UndoStep = { before: UiDocument; after: UiDocument }
+
+// Takes a step from `from` to `to`, starting at the document `now`.
+// Returns the document to show, or null if nothing of the step is left to
+// do (a teammate deleted the element it was about, say).
+function travel(now: UiDocument, from: UiDocument, to: UiDocument) {
+  if (now === from) return to // nothing happened in between: the usual case
+  try {
+    const next = applyChecked(now, diffDocuments(from, to))
+    return next === now ? null : next
+  } catch {
+    return null // the result wouldn't be a sound document: skip the step
+  }
+}
+
 // How many undo steps to keep. Old versions share every unchanged node with
 // newer ones (Immer's structural sharing), so each step costs little memory.
 const HISTORY_LIMIT = 200
@@ -252,9 +278,13 @@ function pruneWires(logic: LogicGraph) {
   if (kept.length !== logic.wires.length) logic.wires = kept
 }
 
-// Saves `before` as an undo step. A new edit makes the redo list meaningless.
-function pushHistory(state: DocumentState, before: UiDocument) {
-  state.past.push(before)
+// Saves an edit as an undo step. A new edit makes the redo list meaningless.
+function pushHistory(
+  state: DocumentState,
+  before: UiDocument,
+  after: UiDocument,
+) {
+  state.past.push({ before, after })
   if (state.past.length > HISTORY_LIMIT) state.past.shift()
   state.future = []
 }
@@ -283,7 +313,7 @@ export function createDocumentStore(
         set((state) => {
           state.document = after
           state.remoteDocument = null
-          if (groupStart === null) pushHistory(state, before)
+          if (groupStart === null) pushHistory(state, before, after)
           keepExistingSelection(state)
         })
       }
@@ -339,11 +369,21 @@ export function createDocumentStore(
 
         undo: () => {
           get().endGroup() // finish anything half-grouped first
+          const now = get().document
+          const past = [...get().past]
+          // Steps with nothing left to undo are passed over.
+          let next: UiDocument | null = null
+          while (next === null && past.length > 0) {
+            const step = past.pop()!
+            next = travel(now, step.after, step.before)
+          }
+          const to = next
           set((state) => {
-            const previous = state.past.pop()
-            if (!previous) return
-            state.future.push(state.document)
-            state.document = previous
+            state.past = past
+            if (!to) return
+            // Redo goes from this document back to where it was.
+            state.future.push({ before: to, after: now })
+            state.document = to
             state.remoteDocument = null
             keepExistingSelection(state)
           })
@@ -351,11 +391,19 @@ export function createDocumentStore(
 
         redo: () => {
           get().endGroup()
+          const now = get().document
+          const future = [...get().future]
+          let next: UiDocument | null = null
+          while (next === null && future.length > 0) {
+            const step = future.pop()!
+            next = travel(now, step.before, step.after)
+          }
+          const to = next
           set((state) => {
-            const next = state.future.pop()
-            if (!next) return
-            state.past.push(state.document)
-            state.document = next
+            state.future = future
+            if (!to) return
+            state.past.push({ before: now, after: to })
+            state.document = to
             state.remoteDocument = null
             keepExistingSelection(state)
           })
@@ -370,9 +418,8 @@ export function createDocumentStore(
           if (start === null) return
           groupStart = null
           // Only save a step if the group actually changed something.
-          if (get().document !== start) {
-            set((state) => pushHistory(state, start))
-          }
+          const end = get().document
+          if (end !== start) set((state) => pushHistory(state, start, end))
         },
 
         loadDocument: (document) => {
@@ -386,8 +433,17 @@ export function createDocumentStore(
           })
         },
 
-        applyRemote: (document) => {
+        applyRemote: (document, changes) => {
           if (document === get().document) return
+          if (groupStart !== null && changes) {
+            // Their change goes into the start of your group too, so the
+            // group's undo step holds your edits only.
+            try {
+              groupStart = applyChecked(groupStart, changes)
+            } catch {
+              // Doesn't fit the older document: leave the start as it is.
+            }
+          }
           set((state) => {
             state.document = document
             state.remoteDocument = document

@@ -9,18 +9,20 @@ import { getBrowserStorage } from './autosave.ts'
 import { type CloudState, createCloudSync } from './cloudSync.ts'
 import { viewingShared } from './shareView.ts'
 import { useDocumentStore } from './documentStore.ts'
+import type { UiDocument } from '../model/types.ts'
 
 // The editor's one cloud sync (store/cloudSync.ts), wired to the real
 // database, the signed-in user and this browser's storage. null when this
 // copy of Udimo has no Supabase project: then there are no cloud features.
 const client = supabase
 
-// Called after each cloud save. store/presence.ts sets it, to tell the
-// other people in the project (this file can't import that one: it
-// imports this).
-let afterSave: (projectId: string, updatedAt: string) => void = () => {}
-export function setAfterSave(listener: typeof afterSave) {
-  afterSave = listener
+// How cloud saving and live editing reach each other. store/presence.ts
+// fills these in (this file can't import that one: it imports this).
+export const together = {
+  /** Called after each cloud save, with the document that was saved. */
+  afterSave: (_projectId: string, _updatedAt: string, _saved: UiDocument) => {},
+  /** True while edits are being exchanged live. */
+  isLive: () => false,
 }
 
 export const cloud = client
@@ -41,7 +43,9 @@ export const cloud = client
       thumbnail: captureThumbnail,
       // A shared link's design is someone else's: never saved as yours.
       paused: viewingShared,
-      onSaved: (projectId, updatedAt) => afterSave(projectId, updatedAt),
+      onSaved: (projectId, updatedAt, saved) =>
+        together.afterSave(projectId, updatedAt, saved),
+      together: () => together.isLive(),
     })
   : null
 

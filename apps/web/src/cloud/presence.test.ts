@@ -136,7 +136,11 @@ describe('joinProjectChannel', () => {
     const { client, spies } = fakeClient()
     joinProjectChannel(client, 'p1', me, quiet)
     expect(spies.channel).toHaveBeenCalledWith('project:p1', {
-      config: { private: true, presence: { key: 'me' } },
+      config: {
+        private: true,
+        presence: { key: 'me' },
+        broadcast: { ack: true },
+      },
     })
   })
 

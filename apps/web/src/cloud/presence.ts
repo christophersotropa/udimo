@@ -123,8 +123,9 @@ export interface ProjectChannel {
   /**
    * Sends a message to everyone else on the channel (Realtime's Broadcast:
    * passed along, not stored). Dropped while the channel isn't connected.
+   * The promise says whether the server received it.
    */
-  send: (event: string, payload: unknown) => void
+  send: (event: string, payload: unknown) => Promise<boolean>
   /** Leaves the channel. */
   leave: () => void
 }
@@ -158,7 +159,12 @@ export function joinProjectChannel(
   const channel = client.channel(projectTopic(projectId), {
     // private: the database checks you may join. key: your entry in the
     // presence state, so two tabs of yours share one.
-    config: { private: true, presence: { key: me.userId } },
+    // ack: the server confirms each message it receives.
+    config: {
+      private: true,
+      presence: { key: me.userId },
+      broadcast: { ack: true },
+    },
   })
   channel
     // "sync" fires whenever the list is up to date again: after joining,
@@ -181,8 +187,11 @@ export function joinProjectChannel(
     send(event, payload) {
       // Not connected: skip it. (The library would otherwise fall back to
       // a slower web request for each message.)
-      if (!connected) return
-      void channel.send({ type: 'broadcast', event, payload })
+      if (!connected) return Promise.resolve(false)
+      return channel.send({ type: 'broadcast', event, payload }).then(
+        (answer) => answer === 'ok',
+        () => false,
+      )
     },
     leave() {
       connected = false
