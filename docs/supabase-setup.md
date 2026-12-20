@@ -92,6 +92,9 @@ In **Authentication > URL Configuration**:
    - Scopes: `openid profile`
    - Email optional: **on**
 6. Leave the app in private mode. Publishing waits for the privacy policy (build 74) and terms.
+7. For linking (build 80): in Supabase, go to **Authentication > Sign In / Providers** and turn on **Allow manual linking**. This lets a GitHub or Google account add a Roblox account in Account settings.
+
+Supabase's public settings (`/auth/v1/settings`) don't list custom providers, so the editor always offers Roblox sign-in. If Roblox isn't set up in a copy of Udimo, its button leads to an error page.
 
 ### 6. Vercel
 
@@ -127,5 +130,5 @@ Deploy after changing a function (and once after cloning, to set it up), from th
 
 - Does Roblox ever return an email to third-party apps? Assume not. (Build 74)
 - Can sign-in and asset upload share one Roblox app, or are two needed? (Build 82)
-- Does Supabase's manual identity linking work with `custom:roblox`? (Build 80)
+- Does Supabase's manual identity linking work with `custom:roblox`? Build 80 uses it; confirm when testing linking.
 - Terms of service: Roblox requires a URL before publishing. Write it alongside the privacy policy.

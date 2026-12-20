@@ -106,6 +106,8 @@ function AccountSettings({ onClose }: { onClose: () => void }) {
           )}
         </section>
 
+        <RobloxLink busy={busy} />
+
         <section className="flex flex-col gap-2">
           <h3 className="text-note font-semibold text-muted">Your data</h3>
           <p className="text-body text-ink">
@@ -172,4 +174,65 @@ function plural(count: number, word: string): string {
 function messageOf(error: unknown): string {
   if (error instanceof CloudError) return error.message
   return 'Couldn’t reach the cloud. Check your connection.'
+}
+
+// The Roblox account linked to this one. Roblox features (images by asset
+// ID, uploads) need one; linking leaves for Roblox's page and comes back
+// (authStore's linkRoblox). Unlinking is offered only when the account
+// has another way to sign in, so nobody is locked out.
+function RobloxLink({ busy }: { busy: boolean }) {
+  const account = useAuthStore((state) => state.account)
+  const authError = useAuthStore((state) => state.error)
+  const linkRoblox = useAuthStore((state) => state.linkRoblox)
+  const unlinkRoblox = useAuthStore((state) => state.unlinkRoblox)
+  const [working, setWorking] = useState(false)
+  if (!account) return null
+  const { roblox } = account
+  const name = roblox?.username ? `@${roblox.username}` : roblox?.displayName
+
+  async function run(action: () => Promise<void>) {
+    setWorking(true)
+    await action()
+    setWorking(false)
+  }
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-note font-semibold text-muted">Roblox</h3>
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 truncate text-body text-ink">
+          {roblox ? `Linked as ${name ?? 'a Roblox account'}` : 'Not linked'}
+        </p>
+        {!roblox ? (
+          <Button
+            disabled={busy || working}
+            onClick={() => void run(linkRoblox)}
+          >
+            Link Roblox account
+          </Button>
+        ) : account.identityCount > 1 ? (
+          <Button
+            variant="ghost"
+            disabled={busy || working}
+            onClick={() => {
+              if (window.confirm('Unlink this Roblox account?'))
+                void run(unlinkRoblox)
+            }}
+          >
+            Unlink
+          </Button>
+        ) : null}
+      </div>
+      {!roblox && (
+        <p className="text-note text-muted">
+          Needed for Roblox images and uploads.
+        </p>
+      )}
+      {authError && (
+        <p role="alert" className="text-note text-danger">
+          {authError}
+        </p>
+      )}
+    </section>
+  )
 }

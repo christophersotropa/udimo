@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   describeAccount,
   enabledProviders,
+  robloxAccess,
   readSignInError,
   readSignInRequest,
   withoutSignInError,
@@ -13,15 +14,11 @@ describe('enabledProviders', () => {
     const on = enabledProviders({
       external: { github: true, google: false, email: true },
     })
-    expect([...on]).toEqual(['github'])
+    expect([...on]).toEqual(['custom:roblox', 'github'])
   })
 
-  it('finds Roblox under its custom name', () => {
-    expect(
-      enabledProviders({ external: { 'custom:roblox': true } }).has(
-        'custom:roblox',
-      ),
-    ).toBe(true)
+  it('always offers Roblox, which Supabase never lists', () => {
+    expect(enabledProviders({ external: {} }).has('custom:roblox')).toBe(true)
   })
 
   it('gives none for anything unexpected', () => {
@@ -49,7 +46,34 @@ describe('describeAccount', () => {
       detail: '@sambuilds',
       avatarUrl: 'https://example.com/a.png',
       provider: 'github',
+      roblox: null,
+      identityCount: 0,
     })
+  })
+
+  it('finds a linked Roblox account among the identities', () => {
+    const account = describeAccount({
+      id: 'u3',
+      user_metadata: { user_name: 'sambuilds' },
+      app_metadata: { provider: 'github' },
+      identities: [
+        { provider: 'github', identity_data: { user_name: 'sambuilds' } },
+        {
+          provider: 'custom:roblox',
+          identity_data: {
+            sub: '12345',
+            name: 'Sam',
+            preferred_username: 'sam_rbx',
+          },
+        },
+      ],
+    })
+    expect(account.roblox).toEqual({
+      userId: '12345',
+      username: 'sam_rbx',
+      displayName: 'Sam',
+    })
+    expect(account.identityCount).toBe(2)
   })
 
   it('handles Roblox, which gives no email', () => {
@@ -142,5 +166,38 @@ describe('withoutSignInRequest', () => {
     expect(withoutSignInRequest('https://udimo.test/edit')).toBe(
       'https://udimo.test/edit',
     )
+  })
+})
+
+describe('robloxAccess', () => {
+  const base = describeAccount({ id: 'u1' })
+
+  it('asks to sign in when signed out', () => {
+    expect(robloxAccess(null)).toEqual({
+      ok: false,
+      reason: 'Sign in with Roblox to use this.',
+    })
+  })
+
+  it('asks to link when the account has no Roblox identity', () => {
+    const access = robloxAccess(base)
+    expect(access.ok).toBe(false)
+    expect(!access.ok && access.reason).toMatch(/Link a Roblox account/)
+  })
+
+  it('allows it with a linked Roblox account', () => {
+    const roblox = { userId: '1', username: 'a', displayName: null }
+    expect(robloxAccess({ ...base, roblox })).toEqual({ ok: true, roblox })
+  })
+})
+
+describe('readSignInError for linking', () => {
+  it('explains an account linked elsewhere', () => {
+    expect(
+      readSignInError(
+        '?error=server_error&error_code=identity_already_exists',
+        '',
+      ),
+    ).toBe('That account is already linked to another Udimo account.')
   })
 })

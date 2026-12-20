@@ -7,6 +7,7 @@ import {
   PROVIDERS,
   readSignInError,
   readSignInRequest,
+  ROBLOX_PROVIDER,
   withoutSignInError,
   withoutSignInRequest,
 } from '../auth/account.ts'
@@ -29,6 +30,10 @@ interface AuthState {
   error: string | null
   signIn: (provider: ProviderId) => Promise<void>
   signOut: () => Promise<void>
+  /** Adds a Roblox account to the signed-in one (Account settings). */
+  linkRoblox: () => Promise<void>
+  /** Takes the linked Roblox account off again. */
+  unlinkRoblox: () => Promise<void>
   clearError: () => void
 }
 
@@ -65,6 +70,51 @@ export const useAuthStore = create<AuthState>()((set) => ({
     } catch (thrown) {
       set({ error: `Couldn't sign out: ${String(thrown)}` })
     }
+  },
+
+  // Linking works like signing in: Udimo is left for Roblox's page, which
+  // comes back here with the Roblox account added to the signed-in one
+  // (Supabase's "manual linking", turned on in its dashboard). If that
+  // Roblox account already belongs to another Udimo account, Supabase
+  // refuses and the reason comes back in the address (readSignInError).
+  async linkRoblox() {
+    if (!supabase) return
+    set({ error: null })
+    const { error } = await supabase.auth.linkIdentity({
+      provider: ROBLOX_PROVIDER,
+      // The same address shape as signing in, which the redirect allow
+      // list in Supabase already accepts.
+      options: {
+        redirectTo: window.location.origin + window.location.pathname,
+      },
+    })
+    if (error) set({ error: `Couldn't link Roblox: ${error.message}` })
+  },
+
+  // An account must keep at least one way to sign in, so this is only
+  // offered when there's another (Account settings checks identityCount).
+  async unlinkRoblox() {
+    if (!supabase) return
+    const client = supabase
+    set({ error: null })
+    const { data, error } = await client.auth.getUserIdentities()
+    const identity = data?.identities.find(
+      (each) => each.provider === ROBLOX_PROVIDER,
+    )
+    if (error || !identity) {
+      set({
+        error: `Couldn't unlink Roblox: ${error?.message ?? 'not linked'}`,
+      })
+      return
+    }
+    const unlinked = await client.auth.unlinkIdentity(identity)
+    if (unlinked.error) {
+      set({ error: `Couldn't unlink Roblox: ${unlinked.error.message}` })
+      return
+    }
+    // A fresh session carries the account without its Roblox identity;
+    // onAuthStateChange (startAuth) passes it on.
+    await client.auth.refreshSession()
   },
 
   clearError: () => set({ error: null }),
