@@ -34,3 +34,21 @@ export function ease(progress: number): number {
   const t = clamp(progress, 0, 1)
   return t * t * (3 - 2 * t)
 }
+
+/**
+ * Glide: moves `current` part of the way toward `target`, so a value that
+ * jumps (a mouse wheel scrolls in steps) is followed smoothly instead.
+ * `elapsed` is the milliseconds since the last frame and `smoothing` is how
+ * slow the glide is (also in ms), so it feels the same at 60 or 120 frames
+ * a second. Snaps to the target once it's close enough to stop.
+ */
+export function glide(
+  current: number,
+  target: number,
+  elapsed: number,
+  smoothing: number,
+): number {
+  const next =
+    current + (target - current) * (1 - Math.exp(-elapsed / smoothing))
+  return Math.abs(target - next) < 0.0005 ? target : next
+}

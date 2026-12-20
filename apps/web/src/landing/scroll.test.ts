@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clamp, ease, scrollProgress } from './scroll.ts'
+import { clamp, ease, glide, scrollProgress } from './scroll.ts'
 
 describe('clamp', () => {
   it('keeps a value inside its range', () => {
@@ -41,5 +41,24 @@ describe('ease', () => {
   it('never leaves 0 to 1', () => {
     expect(ease(-3)).toBe(0)
     expect(ease(3)).toBe(1)
+  })
+})
+
+describe('glide', () => {
+  it('moves part of the way toward the target', () => {
+    const next = glide(0, 1, 16, 90)
+    expect(next).toBeGreaterThan(0)
+    expect(next).toBeLessThan(1)
+  })
+  it('covers more ground when more time has passed', () => {
+    expect(glide(0, 1, 32, 90)).toBeGreaterThan(glide(0, 1, 16, 90))
+  })
+  it('snaps to the target once it is close', () => {
+    expect(glide(0.9999, 1, 16, 90)).toBe(1)
+  })
+  it('works going backwards too', () => {
+    const next = glide(1, 0, 16, 90)
+    expect(next).toBeLessThan(1)
+    expect(next).toBeGreaterThan(0)
   })
 })
