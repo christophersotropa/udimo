@@ -7,7 +7,7 @@
 //   5. the account link says "Projects" when you're signed in.
 import './landing.css'
 import { highlightLuau, highlightXml } from './highlight.ts'
-import { ease, scrollProgress } from './scroll.ts'
+import { ease, glide, scrollProgress } from './scroll.ts'
 import { hasSavedSession } from './session.ts'
 
 // People can ask their system for less animation; then nothing here moves.
@@ -16,15 +16,30 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 // 1. The hero. Its scroll position becomes a number from 0 to 1, stored on
 // the element as the CSS variable --p; landing.css does the rest.
 const hero = document.querySelector<HTMLElement>('[data-explode]')
+// A mouse wheel scrolls in steps, so the drawn value glides toward the
+// scroll position over a few frames instead of jumping with each step.
+const SMOOTHING_MS = 90
+let shown = 0 // the --p currently drawn
+let lastFrame = 0 // when the last frame ran, in ms
 let frameAsked = false
-function updateHero() {
+function heroTarget(): number {
+  if (!hero || reducedMotion.matches) return 0
+  const box = hero.getBoundingClientRect()
+  return ease(scrollProgress(box.top, box.height, window.innerHeight))
+}
+function updateHero(now: number) {
   frameAsked = false
   if (!hero) return
-  const box = hero.getBoundingClientRect()
-  const progress = reducedMotion.matches
-    ? 0
-    : ease(scrollProgress(box.top, box.height, window.innerHeight))
-  hero.style.setProperty('--p', progress.toFixed(4))
+  const target = heroTarget()
+  // Cap the gap so a frame after the tab was hidden doesn't count as a
+  // long glide; reduced motion jumps straight there.
+  const elapsed = Math.min(now - lastFrame, 50)
+  lastFrame = now
+  shown = reducedMotion.matches
+    ? target
+    : glide(shown, target, elapsed, SMOOTHING_MS)
+  hero.style.setProperty('--p', shown.toFixed(4))
+  if (shown !== target) askForFrame() // not caught up yet: draw again
 }
 // Scrolling can fire many times between two screen redraws, so the work is
 // done once per redraw (requestAnimationFrame), not once per event.
@@ -36,7 +51,9 @@ function askForFrame() {
 window.addEventListener('scroll', askForFrame, { passive: true })
 window.addEventListener('resize', askForFrame)
 reducedMotion.addEventListener('change', askForFrame)
-updateHero()
+// On load, start already at the right place (no glide from the top).
+shown = heroTarget()
+hero?.style.setProperty('--p', shown.toFixed(4))
 
 // 2. Reveals. An IntersectionObserver tells us when an element scrolls into
 // view. The "js" class is what hides the not-yet-seen ones (landing.css),
@@ -50,7 +67,7 @@ const seen = new IntersectionObserver(
       seen.unobserve(entry.target)
     }
   },
-  { rootMargin: '0px 0px -12% 0px' },
+  { rootMargin: '0px 0px -6% 0px' },
 )
 for (const element of document.querySelectorAll('[data-reveal]'))
   seen.observe(element)

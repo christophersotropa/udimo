@@ -105,6 +105,7 @@ h2 {
 
 /* The one strong button, as in the editor (Export). */
 .button {
+  --glow: color-mix(in srgb, var(--color-accent-fill) 55%, transparent);
   display: inline-block;
   padding: 14px 24px;
   border-radius: 8px;
@@ -113,10 +114,25 @@ h2 {
   font-weight: 650;
   font-size: 17px;
   line-height: 1.2;
-  transition: background-color 150ms;
+  transition:
+    background-color 150ms,
+    transform 250ms var(--ease-out),
+    box-shadow 250ms var(--ease-out);
 }
 .button:hover {
   background-color: var(--color-accent-fill-hover);
+}
+/* The big buttons (not the small one in the top bar) lift and cast a soft
+   glow on hover; pressing pushes them back down, so a click feels like a
+   press. transform, not translate, so it doesn't fight the reveal. */
+.button:not(.small):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px -6px var(--glow);
+}
+.button:not(.small):active {
+  transform: none;
+  box-shadow: 0 2px 8px -4px var(--glow);
+  transition-duration: 80ms;
 }
 .button.small {
   padding: 9px 15px;
@@ -178,7 +194,7 @@ h2 {
   align-items: center;
   gap: 24px;
   height: 100svh;
-  padding: 64px var(--gutter) 0;
+  padding: 64px var(--gutter) 10svh; /* bottom padding lifts the centred hero a little */
   overflow: clip;
 }
 h1 {
@@ -912,6 +928,7 @@ h1 {
   text-wrap: balance;
 }
 .close .button {
+  --glow: rgb(0 0 0 / 0.35); /* dark button on the accent band: dark glow */
   margin-top: 10px;
   background-color: var(--color-app);
 }
@@ -995,16 +1012,30 @@ h1 {
   /* Words fade in; the larger pieces each arrive in their own way. */
   .js [data-reveal] {
     opacity: 0;
-    transition: opacity 700ms var(--ease-out);
+    translate: 0 18px;
+    transition:
+      opacity 900ms var(--ease-out),
+      translate 1100ms var(--ease-out);
   }
   .js [data-reveal].in {
     opacity: 1;
+    translate: 0 0;
+  }
+  /* The closing button is also revealed: keep its hover transitions too. */
+  .js .close .button[data-reveal] {
+    transition:
+      opacity 900ms var(--ease-out),
+      translate 1100ms var(--ease-out),
+      background-color 150ms,
+      transform 250ms var(--ease-out),
+      box-shadow 250ms var(--ease-out);
   }
   /* The code panel is uncovered from the top, like a file being printed. */
   .js .code[data-reveal] {
     opacity: 1;
+    translate: none;
     clip-path: inset(0 0 100% 0 round 12px);
-    transition: clip-path 900ms var(--ease-out);
+    transition: clip-path 1100ms var(--ease-out);
   }
   .js .code[data-reveal].in {
     clip-path: inset(0 0 0 0 round 12px);
@@ -1013,6 +1044,7 @@ h1 {
      isn't set, so the dash is simply longer than either wire. */
   .js .graph[data-reveal] {
     opacity: 1;
+    translate: none;
   }
   .js .graph .wires path {
     stroke-dasharray: 400;
