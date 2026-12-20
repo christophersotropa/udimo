@@ -1,11 +1,13 @@
 import { type CSSProperties, useLayoutEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { reportPointer } from '../../store/presence.ts'
 import { currentView, screenOf, useViewStore } from '../../store/viewStore.ts'
 import { canEditTextOnCanvas, isImageClass } from '../../model/classes.ts'
 import { openMenuFor } from '../menus/openMenu.ts'
 import { insertImageFromFile, previewFromFile } from '../previewImage.ts'
 import { NodeView } from './NodeView.tsx'
+import { RemoteCursors } from './RemotePointers.tsx'
 import { ZoomBar } from './ZoomBar.tsx'
 import { CanvasOverlay } from './CanvasOverlay.tsx'
 import { useCanvasPointer } from './useCanvasPointer.ts'
@@ -90,11 +92,30 @@ export function Canvas() {
     area.addEventListener('gesturestart', onGestureStart)
     area.addEventListener('gesturechange', onGestureChange)
 
+    // Where your pointer is, for the other people in the project
+    // (store/presence.ts sends it): turned from window pixels into game
+    // pixels, the same way as a dropped image below. Added by hand so the
+    // canvas's own pointer handlers stay as they are.
+    function onPointerMove(event: PointerEvent) {
+      const box = area!.getBoundingClientRect()
+      const now = currentView(useViewStore.getState())
+      reportPointer({
+        x: (event.clientX - box.left - now.x) / now.zoom,
+        y: (event.clientY - box.top - now.y) / now.zoom,
+      })
+    }
+    const onPointerLeave = () => reportPointer(null)
+    area.addEventListener('pointermove', onPointerMove)
+    area.addEventListener('pointerleave', onPointerLeave)
+
     return () => {
       observer.disconnect()
       area.removeEventListener('wheel', onWheel)
       area.removeEventListener('gesturestart', onGestureStart)
       area.removeEventListener('gesturechange', onGestureChange)
+      area.removeEventListener('pointermove', onPointerMove)
+      area.removeEventListener('pointerleave', onPointerLeave)
+      reportPointer(null) // the canvas is gone (the Logic side is showing)
     }
   }, [])
 
@@ -242,6 +263,8 @@ export function Canvas() {
           }}
         />
       )}
+      {/* The other people's pointers, in their colours. */}
+      <RemoteCursors />
       <ZoomBar />
     </main>
   )

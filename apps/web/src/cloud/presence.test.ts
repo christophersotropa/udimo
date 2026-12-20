@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  joinPresence,
+  joinProjectChannel,
   peopleFrom,
   PERSON_COLORS,
   personColor,
@@ -90,14 +90,16 @@ describe('peopleFrom', () => {
 })
 
 // A pretend Realtime channel: remembers what it was asked, and lets the
-// test play the server's part (subscribed, the list changed).
+// test play the server's part (subscribed, the list changed, a message).
 function fakeClient() {
   let state: unknown = {}
   let onSync = () => {}
+  let onBroadcast = (_message: { event: string; payload: unknown }) => {}
   let onStatus = (_status: string) => {}
   const channel = {
-    on: vi.fn((_type: string, _filter: unknown, callback: () => void) => {
-      onSync = callback
+    on: vi.fn((type: string, _filter: unknown, callback: never) => {
+      if (type === 'presence') onSync = callback
+      else onBroadcast = callback
       return channel
     }),
     subscribe: vi.fn((callback: (status: string) => void) => {
@@ -105,6 +107,7 @@ function fakeClient() {
       return channel
     }),
     track: vi.fn(async (_note: unknown) => 'ok'),
+    send: vi.fn(async (_message: unknown) => 'ok'),
     presenceState: () => state,
   }
   const client = {
@@ -120,15 +123,18 @@ function fakeClient() {
       state = next
       onSync()
     },
+    someoneSends: (event: string, payload: unknown) =>
+      onBroadcast({ event, payload }),
   }
 }
 
-describe('joinPresence', () => {
+describe('joinProjectChannel', () => {
   const me = { userId: 'me', name: 'Me', avatarUrl: null }
+  const quiet = { onPeople: () => {} }
 
   it('joins the private channel of that project', () => {
     const { client, spies } = fakeClient()
-    joinPresence(client, 'p1', me, () => {})
+    joinProjectChannel(client, 'p1', me, quiet)
     expect(spies.channel).toHaveBeenCalledWith('project:p1', {
       config: { private: true, presence: { key: 'me' } },
     })
@@ -136,13 +142,7 @@ describe('joinPresence', () => {
 
   it('announces you once joined, and again after a reconnect', () => {
     const { client, channel, serverSays } = fakeClient()
-    joinPresence(
-      client,
-      'p1',
-      me,
-      () => {},
-      () => 123,
-    )
+    joinProjectChannel(client, 'p1', me, quiet, () => 123)
     expect(channel.track).not.toHaveBeenCalled()
     serverSays('SUBSCRIBED')
     expect(channel.track).toHaveBeenCalledWith({ ...me, joinedAt: 123 })
@@ -153,18 +153,42 @@ describe('joinPresence', () => {
 
   it('reports the people each time the list changes', () => {
     const { client, serverSends } = fakeClient()
-    const onChange = vi.fn()
-    joinPresence(client, 'p1', me, onChange)
+    const onPeople = vi.fn()
+    joinProjectChannel(client, 'p1', me, { onPeople })
     serverSends({ me: [{ ...me, joinedAt: 1 }] })
-    expect(onChange).toHaveBeenLastCalledWith([
+    expect(onPeople).toHaveBeenLastCalledWith([
       expect.objectContaining({ userId: 'me', name: 'Me' }),
     ])
   })
 
+  it('passes on what other people send', () => {
+    const { client, someoneSends } = fakeClient()
+    const onMessage = vi.fn()
+    joinProjectChannel(client, 'p1', me, { ...quiet, onMessage })
+    someoneSends('pointer', { userId: 'u2' })
+    expect(onMessage).toHaveBeenCalledWith('pointer', { userId: 'u2' })
+  })
+
+  it('sends only while connected', () => {
+    const { client, channel, serverSays } = fakeClient()
+    const joined = joinProjectChannel(client, 'p1', me, quiet)
+    joined.send('pointer', { a: 1 }) // still joining: dropped
+    expect(channel.send).not.toHaveBeenCalled()
+    serverSays('SUBSCRIBED')
+    joined.send('pointer', { a: 1 })
+    expect(channel.send).toHaveBeenCalledWith({
+      type: 'broadcast',
+      event: 'pointer',
+      payload: { a: 1 },
+    })
+    serverSays('TIMED_OUT')
+    joined.send('pointer', { a: 2 })
+    expect(channel.send).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves the channel when asked', () => {
     const { client, spies, channel } = fakeClient()
-    const leave = joinPresence(client, 'p1', me, () => {})
-    leave()
+    joinProjectChannel(client, 'p1', me, quiet).leave()
     expect(spies.removeChannel).toHaveBeenCalledWith(channel)
   })
 })

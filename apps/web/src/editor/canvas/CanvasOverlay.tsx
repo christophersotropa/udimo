@@ -7,10 +7,11 @@ import { nodeInLook } from '../../model/states.ts'
 import { posedDocument } from '../../model/animations.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { currentView, screenOf, useViewStore } from '../../store/viewStore.ts'
+import { RemoteSelections } from './RemotePointers.tsx'
 import { ScreenLabel } from './ScreenLabel.tsx'
 
-// Everything drawn on top of the design while you work: alignment guides
-// (with labels), the selected element's size and a page layout's page
+// Everything drawn on top of the design while you work: other people's
+// selections, alignment guides (with labels), the selected element's size and a page layout's page
 // arrows. It covers the whole screen, above every element, and lets
 // clicks through (except on the arrows).
 export function CanvasOverlay() {
@@ -20,6 +21,8 @@ export function CanvasOverlay() {
       data-editor-only
       className="pointer-events-none absolute inset-0 z-[1000000]"
     >
+      {/* What the other people in the project have selected. */}
+      <RemoteSelections />
       <SnapGuides />
       <SizeBadge />
       <PageControls />
