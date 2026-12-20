@@ -102,10 +102,20 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
 ### Phase 6 — Collaboration
 
 - Live multi-user editing with cursors, comments pinned to elements
+- Decided for the seventh sprint (Dec 2026):
+  - **Supabase Realtime carries it.** Realtime is the part of Supabase that pushes messages between open browsers. Its Broadcast channels send changes and cursors, and its Presence feature tracks who is in a project. It comes with the Supabase library already installed, so there is no new dependency or service. (Yjs, a library that merges simultaneous edits by itself, was the alternative: sturdier, but the document store would have to be rebuilt around it.)
+  - **Changes travel as small messages**, not whole documents: "set this property", "add this element", "remove this one". They're worked out by comparing the document before and after an edit, in plain TypeScript with tests (`src/model/`).
+  - **The last change wins, per property.** Two people changing different properties of one element both keep their change; two people changing the same property at once get the later one. Deleting an element beats editing it.
+  - **The database stays the saved copy.** Someone joining loads the saved project, then listens. A browser that missed messages (a dropped connection) reloads the saved copy instead of guessing.
+  - **People join by invite link.** The owner makes an edit link in the Share dialog; opening it signed in makes you an editor of that project. The owner can remove people and turn the link off. The read-only share link stays as it is.
+  - **Only members get in.** Row Level Security lets editors read and save the project, and the project's Realtime channel is private: the database checks membership before anyone can join it.
+  - **Undo only undoes your own changes**, never a teammate's.
+  - **Editing together needs an account.** Guests and solo projects work exactly as before.
+  - **The privacy policy is updated** in the builds that store something new (who is a member, comments).
 
 ### Phase 7 — Landing page and dashboard
 
-- Moved ahead of Phase 6 (Dec 2026, owner's note): the landing page and dashboard are built first, with placeholders for later features such as collaboration, revisited once those ship
+- Moved ahead of Phase 6 (Dec 2026, owner's note): the landing page and dashboard are built first, and revisited once later features such as collaboration ship (no placeholders for them in the dashboard until then)
 - The landing page lives at `/`; the editor moved to `/edit`. Old links to `/` that carry a share token or a sign-in are forwarded
 - The dashboard lives at `/projects`. Its cards are links into the editor: `/edit` (this device's design), `/edit?project=<id>` (a cloud project) and `/edit?new=blank`. The editor holds one design at a time, so the dashboard asks before replacing work that isn't saved anywhere else
 - The landing page shows collaboration as a working feature before Phase 6 ships (owner's decision, Dec 2026). Label it or ship it before the site is promoted
@@ -388,4 +398,18 @@ Phase 7, done before Phase 6 (see its notes above). Numbering carries on from 84
 | 84  | Landing page at `/`: the starter ShopGui pulled apart into its instances, folding together as you scroll; real export samples; logic, collaboration and a closing call to start. The editor moves to `/edit`, and old links are forwarded | `feat(landing): landing page`    |
 | 85  | Dashboard: recently opened projects (cloud projects when signed in, this device's design for guests), a new blank project, and what an account adds                                                                                       | `feat(dashboard): projects page` |
 | 86  | Templates: start a new project from a set of examples (Shop, Pet Inventory, and more)                                                                                                                                                     | `feat(dashboard): templates`     |
-| 87  | Placeholders pass: sign in and dashboard links on the landing page; spots held for collaboration and Roblox features in the dashboard                                                                                                     | `feat(landing): placeholders`    |
+| 87  | Account link: the landing page's top bar links to sign-in, or to your projects when you're signed in. (Spots held in the dashboard for collaboration and Roblox features were dropped: they come with those features)                     | `feat(landing): account link`    |
+
+## Seventh sprint: collaboration
+
+Phase 6 (see its decisions above). Numbering carries on from 88.
+
+| #   | Build                                                                                                                                                                                                | Commit                              |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| 88  | Members: an edit link in the Share dialog makes the people who open it editors; the owner sees and removes them; editors can open and save the project; the dashboard lists projects shared with you | `feat(collab): project members`     |
+| 89  | Who's here: a private live channel per project that only members can join; the top bar shows who has the project open                                                                                | `feat(collab): presence`            |
+| 90  | Live cursors and selections: see each person's pointer on the canvas and what they have selected, in their colour                                                                                    | `feat(collab): live cursors`        |
+| 91  | Live edits: an edit becomes small change messages, sent to everyone in the project and applied to their document                                                                                     | `feat(collab): live edits`          |
+| 92  | Staying in sync: saving with several editors, catching up after a dropped connection, and undo that only undoes your own changes                                                                     | `feat(collab): stay in sync`        |
+| 93  | Comments pinned to elements: leave a note on an element, reply, resolve; a panel lists them                                                                                                          | `feat(collab): comments`            |
+| 94  | Landing page and dashboard pass: the Teams section and the dashboard match what shipped                                                                                                              | `feat(landing): collaboration pass` |

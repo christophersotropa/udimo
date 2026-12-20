@@ -153,7 +153,11 @@ h2 {
   gap: 26px;
   color: var(--color-muted);
 }
+.nav-account {
+  color: var(--color-muted);
+}
 .nav nav a:hover,
+.nav-account:hover,
 .foot a:hover {
   color: var(--color-ink);
 }
