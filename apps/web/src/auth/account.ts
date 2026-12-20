@@ -119,6 +119,30 @@ export function withoutSignInError(href: string): string {
   return url.toString()
 }
 
+/** The name the landing page's sign-in buttons use for each provider. */
+const REQUEST_NAMES: Record<string, ProviderId> = {
+  roblox: 'custom:roblox',
+  github: 'github',
+  google: 'google',
+}
+
+/**
+ * The landing page's sign-in buttons open the editor with `?signin=github`
+ * (or roblox, or google) in the address. Returns which provider was asked
+ * for, or null when the address has no such request (or one we don't know).
+ */
+export function readSignInRequest(search: string): ProviderId | null {
+  const name = new URLSearchParams(search).get('signin')
+  return name ? (REQUEST_NAMES[name.toLowerCase()] ?? null) : null
+}
+
+/** The same address with the sign-in request removed, everything else kept. */
+export function withoutSignInRequest(href: string): string {
+  const url = new URL(href)
+  url.searchParams.delete('signin')
+  return url.toString()
+}
+
 function firstText(...values: unknown[]): string | null {
   for (const value of values) {
     if (typeof value === 'string' && value.trim() !== '') return value.trim()
