@@ -7,6 +7,7 @@ import {
   inviteUrl,
   joinProject,
   listMembers,
+  readAccessNote,
   readInviteToken,
   removeMember,
   withoutInviteToken,
@@ -134,5 +135,18 @@ describe('invite link addresses', () => {
     expect(
       withoutInviteToken(`https://udimo.test/edit?invite=${TOKEN}&x=1`),
     ).toBe('https://udimo.test/edit?x=1')
+  })
+})
+
+describe('readAccessNote', () => {
+  it('reads whose access changed', () => {
+    expect(readAccessNote({ userId: 'u2' })).toEqual({ userId: 'u2' })
+  })
+
+  it('refuses anything else', () => {
+    expect(readAccessNote(null)).toBeNull()
+    expect(readAccessNote({})).toBeNull()
+    expect(readAccessNote({ userId: 7 })).toBeNull()
+    expect(readAccessNote({ userId: 'x'.repeat(200) })).toBeNull()
   })
 })

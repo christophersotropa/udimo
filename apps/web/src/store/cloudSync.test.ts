@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CloudError, type SaveResult } from '../cloud/projects.ts'
+import {
+  CloudError,
+  ProjectGoneError,
+  type SaveResult,
+} from '../cloud/projects.ts'
 import { createEmptyDocument } from '../model/document.ts'
 import type { VersionKind } from '../cloud/versions.ts'
 import type { UiDocument } from '../model/types.ts'
@@ -674,5 +678,74 @@ describe('catching up (live editing)', () => {
     expect(sync.state.getState().link?.dirty).toBe(false)
     await vi.advanceTimersByTimeAsync(1000)
     expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('removed from the project (or it was deleted)', () => {
+  function setupLinked(api: ReturnType<typeof fakeApi>, together = false) {
+    const documents = createDocumentStore()
+    const onLostAccess = vi.fn()
+    const sync = createCloudSync({
+      documents,
+      api,
+      userId: () => 'me',
+      storage: fakeStorage({ [CLOUD_LINK_KEY]: JSON.stringify(LINK) }),
+      delayMs: 100,
+      together: () => together,
+      onLostAccess,
+    })
+    const edit = () =>
+      documents.getState().renameNode(documents.getState().document.rootId, 'X')
+    return { sync, documents, onLostAccess, edit }
+  }
+  const gone = () => new ProjectGoneError('This project no longer exists.')
+
+  it('unlinks the design, which stays open, and says so', async () => {
+    const api = fakeApi()
+    api.load.mockRejectedValueOnce(gone())
+    const { sync, documents, onLostAccess, edit } = setupLinked(api)
+    edit()
+    await sync.checkAccess()
+    expect(sync.state.getState().link).toBeNull()
+    expect(onLostAccess).toHaveBeenCalledTimes(1)
+    expect(documents.getState().document.nodes.root.name).toBe('X')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).not.toHaveBeenCalled() // nothing left to save to
+  })
+
+  it('changes nothing while the project is still there', async () => {
+    const { sync, onLostAccess } = setupLinked(fakeApi())
+    await sync.checkAccess()
+    expect(sync.state.getState().link?.projectId).toBe('p1')
+    expect(onLostAccess).not.toHaveBeenCalled()
+  })
+
+  it('changes nothing when the check itself fails', async () => {
+    const api = fakeApi()
+    api.load.mockRejectedValueOnce(new CloudError('offline'))
+    const { sync, onLostAccess } = setupLinked(api)
+    await sync.checkAccess()
+    expect(sync.state.getState().link?.projectId).toBe('p1')
+    expect(onLostAccess).not.toHaveBeenCalled()
+  })
+
+  it('is noticed when catching up', async () => {
+    const api = fakeApi()
+    api.load.mockRejectedValueOnce(gone())
+    const { sync, onLostAccess } = setupLinked(api)
+    expect(await sync.loadSaved()).toBeNull()
+    expect(sync.state.getState().link).toBeNull()
+    expect(onLostAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('is noticed when a save is refused while editing together', async () => {
+    const api = fakeApi()
+    api.save.mockImplementationOnce(async () => ({ status: 'conflict' }))
+    api.load.mockRejectedValueOnce(gone())
+    const { sync, onLostAccess, edit } = setupLinked(api, true)
+    edit()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sync.state.getState()).toMatchObject({ link: null, status: 'idle' })
+    expect(onLostAccess).toHaveBeenCalledTimes(1)
   })
 })

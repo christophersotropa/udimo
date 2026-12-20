@@ -16,6 +16,7 @@ import {
 } from '../../cloud/sharing.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { useCloud } from '../../store/cloud.ts'
+import { tellRemoved } from '../../store/presence.ts'
 import { Button } from '../ui/Button.tsx'
 import { messageOf } from './messageOf.ts'
 import { Header } from './parts.tsx'
@@ -194,6 +195,7 @@ function Members({ projectId }: { projectId: string }) {
     setError(null)
     try {
       await removeMember(supabase, projectId, member.userId)
+      tellRemoved(member.userId) // their editor closes the project now
       setMembers((list) => list.filter((m) => m.userId !== member.userId))
     } catch (thrown) {
       setError(messageOf(thrown))
