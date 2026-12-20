@@ -1,12 +1,14 @@
 // The landing page's script. The page is plain HTML (index.html) and reads
-// fine without this; the script adds four small things:
+// fine without this; the script adds five small things:
 //   1. the hero's layers fold together as you scroll through it,
 //   2. sections ease in the first time they come into view,
 //   3. the code sample's two tabs,
-//   4. colour for the code samples.
+//   4. colour for the code samples,
+//   5. the account link says "Projects" when you're signed in.
 import './landing.css'
 import { highlightLuau, highlightXml } from './highlight.ts'
 import { ease, scrollProgress } from './scroll.ts'
+import { hasSavedSession } from './session.ts'
 
 // People can ask their system for less animation; then nothing here moves.
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -97,4 +99,22 @@ for (const code of document.querySelectorAll<HTMLElement>(
   const text = code.textContent ?? ''
   code.innerHTML =
     code.dataset.language === 'xml' ? highlightXml(text) : highlightLuau(text)
+}
+
+// 5. The account link. Signed out it reads "Sign in" and goes to the
+// dashboard's sign-in buttons; signed in, it's the way to your projects.
+function savedSession(): boolean {
+  try {
+    return hasSavedSession(window.localStorage)
+  } catch {
+    return false // the browser blocks storage
+  }
+}
+if (savedSession()) {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    '[data-account-link]',
+  )) {
+    link.textContent = 'Projects'
+    link.href = '/projects'
+  }
 }

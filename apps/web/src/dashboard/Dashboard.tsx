@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react'
 import { editorUrl, type EditorRequest } from '../app/editorRequest.ts'
@@ -397,8 +398,20 @@ function ProjectCard({
 function SignInRow() {
   const providers = useAuthStore((state) => state.providers)
   const error = useAuthStore((state) => state.error)
+  // The landing page's "Sign in" link ends in #sign-in. The browser looks
+  // for that spot before this row exists, so bring it into view here.
+  const rowRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (window.location.hash === '#sign-in') {
+      rowRef.current?.scrollIntoView({ block: 'center' })
+    }
+  }, [])
   return (
-    <section className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-5">
+    <section
+      ref={rowRef}
+      id="sign-in"
+      className="mt-8 flex scroll-mt-6 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-5"
+    >
       <p className="mr-auto text-body text-muted">
         Sign in to save projects to the cloud and open them anywhere.
       </p>
