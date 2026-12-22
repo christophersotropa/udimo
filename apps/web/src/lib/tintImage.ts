@@ -13,10 +13,11 @@ export function isWhite(color: Color3): boolean {
   return color.r === 1 && color.g === 1 && color.b === 1
 }
 
-// `url` (a data URL or a web address) multiplied by `color`, as a new data
-// URL. `cacheKey` names the picture, so it needn't be compared byte by byte.
+// `dataUrl` multiplied by `color`, as a new data URL. `cacheKey` names the
+// picture (its key in the document), so it needn't be compared byte by byte.
+// It can also be a picture on Roblox's CDN (build 81): see crossOrigin below.
 export function tintImage(
-  url: string,
+  dataUrl: string,
   color: Color3,
   cacheKey: string,
 ): Promise<string> {
@@ -42,11 +43,11 @@ export function tintImage(
       resolve(canvas.toDataURL('image/png'))
     }
     image.onerror = () => reject(new Error('The picture could not be tinted.'))
-    // A picture from another site must say so, or the browser "taints" the
-    // canvas and refuses toDataURL. Roblox's CDN allows this (see
-    // docs/roblox-asset-images.md).
-    if (!url.startsWith('data:')) image.crossOrigin = 'anonymous'
-    image.src = url
+    // A picture from another site "taints" the canvas it's drawn on, and the
+    // browser then refuses toDataURL. Asking with crossOrigin, from a site
+    // that allows it (Roblox's CDN does), keeps the canvas readable.
+    image.crossOrigin = 'anonymous'
+    image.src = dataUrl
   })
   cache.set(key, result)
   // Forget the oldest copies (a Map keeps the order things were added).

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { toContentUri } from '../../lib/assets.ts'
+import { assetIdOf, toContentUri } from '../../lib/assets.ts'
 import { richTextPlain } from '../../lib/richText.ts'
 import { isWhite, tintImage } from '../../lib/tintImage.ts'
 import { color3ToCss } from '../../lib/color.ts'
@@ -32,13 +32,13 @@ import {
 import { resolveModifier } from '../../model/modifiers.ts'
 import type { Color3, NodeId, UiNode } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { useRobloxPicture } from '../../store/robloxPictures.ts'
 import { useShownNode } from './useShownNode.ts'
 import { screenOf, useViewStore } from '../../store/viewStore.ts'
 import { nodeStyle } from './nodeStyle.ts'
 import { RadiusHandles, ResizeHandles } from './ResizeHandles.tsx'
 import { RichTextView } from './RichTextView.tsx'
 import { imageLayerStyle } from './imageStyle.ts'
-import { useAssetImage } from './useAssetImage.ts'
 
 // Draws one node, then draws each of its children inside it, and so on down
 // the tree. A component that renders itself like this is called recursive.
@@ -456,63 +456,61 @@ function useFontsLoaded() {
   }, [])
 }
 
-// What an image element shows. A preview picture from your computer (see
-// UiNode.previewImage) always wins. Otherwise the real picture for the
-// element's asset ID is looked up (useAssetImage.ts); while it loads, or
-// when there's none to show, the placeholder below stands in.
+// What an image element shows:
+// 1. a preview picture from your computer (UiNode.previewImage), if any;
+// 2. else the real picture for its Roblox image ID, with a linked Roblox
+//    account (build 81, store/robloxPictures.ts);
+// 3. else nothing for an empty Image, like in game, or a placeholder.
 function ImageContent({ node }: { node: UiNode }) {
   const preview = useDocumentStore((state) =>
     node.previewImage ? state.document.images?.[node.previewImage] : undefined,
   )
+  const assetId = assetIdOf(resolveProps(node).Image)
+  const roblox = useRobloxPicture(preview ? null : assetId)
   if (preview) {
     return (
-      <PictureLayer
+      <Picture
         node={node}
-        url={preview.dataUrl}
-        width={preview.width}
-        height={preview.height}
+        src={preview.dataUrl}
         imageKey={node.previewImage!}
+        size={preview}
       />
     )
   }
-  return <AssetImageContent node={node} />
+  if (roblox?.state === 'ready') {
+    return (
+      <Picture node={node} src={roblox.url} imageKey={`roblox:${assetId}`} />
+    )
+  }
+  return <ImagePlaceholder node={node} />
 }
 
-// The picture Roblox has for the element's asset ID, once it's known.
-function AssetImageContent({ node }: { node: UiNode }) {
-  const asset = useAssetImage(resolveProps(node).Image)
-  if (!asset) return <ImagePlaceholder node={node} />
-  return (
-    <PictureLayer
-      node={node}
-      url={asset.url}
-      width={asset.width}
-      height={asset.height}
-      imageKey={asset.url}
-    />
-  )
-}
-
-// A picture, drawn the way ScaleType says (see imageStyle.ts), tinted by
+// A picture drawn the way ScaleType says (see imageStyle.ts), tinted by
 // ImageColor3 and faded by ImageTransparency, over the background. The
 // outer box clips it to the element's rounded corners (UICorner), which
-// CSS's 9-slice wouldn't do by itself. `width` and `height` are the
-// picture's own size in pixels; `imageKey` names it for the tint cache.
-function PictureLayer({
+// CSS's 9-slice wouldn't do by itself.
+//
+// `size` is the picture's own size in pixels, which Slice measures
+// SliceCenter against. Roblox's thumbnails don't give it (they're scaled
+// to fit 700x700), so a Roblox picture with Slice is drawn stretched; the
+// Properties panel says a preview picture shows it exactly.
+function Picture({
   node,
-  url,
-  width,
-  height,
+  src,
   imageKey,
+  size,
 }: {
   node: UiNode
-  url: string
-  width: number
-  height: number
+  src: string
   imageKey: string
+  size?: { width: number; height: number }
 }) {
-  const p = resolveProps(node)
-  const shown = useTintedImage(url, p.ImageColor3, imageKey)
+  const resolved = resolveProps(node)
+  const p =
+    !size && resolved.ScaleType === 'Slice'
+      ? { ...resolved, ScaleType: 'Stretch' as const }
+      : resolved
+  const url = useTintedImage(src, p.ImageColor3, imageKey)
   return (
     <div
       aria-hidden="true"
@@ -521,7 +519,7 @@ function PictureLayer({
     >
       <div
         className="absolute inset-0"
-        style={imageLayerStyle(p, shown, width, height)}
+        style={imageLayerStyle(p, url, size?.width ?? 0, size?.height ?? 0)}
       />
     </div>
   )
@@ -556,9 +554,9 @@ function useTintedImage(src: string, color: Color3, imageKey: string): string {
 // background (a red button with the placeholder looks white in Studio), so
 // it's drawn the same way, rounded with the element's corners.
 //
-// Other images get just the grey icon, over the background: while their
-// asset ID's picture is still being looked up, when Roblox has no picture
-// for it, or when this copy of Udimo runs without a Supabase project.
+// Other Roblox images get just the grey icon, over the background, until
+// their real picture arrives (or when it can't: no linked Roblox account,
+// or no such image). A preview picture always shows the real thing.
 function ImagePlaceholder({ node }: { node: UiNode }) {
   const p = resolveProps(node)
   const uri = toContentUri(p.Image)
