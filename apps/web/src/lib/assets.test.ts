@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toContentUri } from './assets.ts'
+import { assetIdFrom, toContentUri } from './assets.ts'
 
 describe('toContentUri', () => {
   it('turns a bare id into an rbxassetid URI', () => {
@@ -30,5 +30,19 @@ describe('toContentUri', () => {
 
   it('keeps an empty box empty', () => {
     expect(toContentUri('   ')).toBe('')
+  })
+})
+
+describe('assetIdFrom', () => {
+  it('reads the id out of an rbxassetid URI', () => {
+    expect(assetIdFrom('rbxassetid://123456789')).toBe('123456789')
+  })
+
+  it('has no id for anything else', () => {
+    expect(assetIdFrom('')).toBeNull()
+    expect(assetIdFrom('123')).toBeNull()
+    expect(assetIdFrom('rbxasset://textures/face.png')).toBeNull()
+    expect(assetIdFrom('rbxassetid://12a')).toBeNull()
+    expect(assetIdFrom('https://roblox.com/library/123')).toBeNull()
   })
 })

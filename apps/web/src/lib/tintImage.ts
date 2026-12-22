@@ -13,10 +13,10 @@ export function isWhite(color: Color3): boolean {
   return color.r === 1 && color.g === 1 && color.b === 1
 }
 
-// `dataUrl` multiplied by `color`, as a new data URL. `cacheKey` names the
-// picture (its key in the document), so it needn't be compared byte by byte.
+// `url` (a data URL or a web address) multiplied by `color`, as a new data
+// URL. `cacheKey` names the picture, so it needn't be compared byte by byte.
 export function tintImage(
-  dataUrl: string,
+  url: string,
   color: Color3,
   cacheKey: string,
 ): Promise<string> {
@@ -42,7 +42,11 @@ export function tintImage(
       resolve(canvas.toDataURL('image/png'))
     }
     image.onerror = () => reject(new Error('The picture could not be tinted.'))
-    image.src = dataUrl
+    // A picture from another site must say so, or the browser "taints" the
+    // canvas and refuses toDataURL. Roblox's CDN allows this (see
+    // docs/roblox-asset-images.md).
+    if (!url.startsWith('data:')) image.crossOrigin = 'anonymous'
+    image.src = url
   })
   cache.set(key, result)
   // Forget the oldest copies (a Map keeps the order things were added).

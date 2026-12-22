@@ -23,3 +23,11 @@ export function toContentUri(input: string): string {
   }
   return text
 }
+
+// The asset ID inside an "rbxassetid://123" content URI, or null for
+// anything else ("rbxasset://..." names a file shipped with Roblox, not an
+// uploaded asset, so there's no picture to look up for it).
+export function assetIdFrom(contentUri: string): string | null {
+  const match = /^rbxassetid:\/\/(\d+)$/.exec(contentUri.trim())
+  return match ? match[1] : null
+}

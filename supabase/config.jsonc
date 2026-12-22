@@ -496,6 +496,14 @@
     }
   },
   "functions": {
+    "asset-thumbnails": {
+      "enabled": true,
+      // No sign-in needed: image previews work for guests. The function does
+      // its own validation and CORS (see its index.ts).
+      "verify_jwt": false,
+      "import_map": "./functions/asset-thumbnails/deno.json",
+      "entrypoint": "./functions/asset-thumbnails/index.ts"
+    },
     "delete-account": {
       "enabled": true,
       "verify_jwt": false,
