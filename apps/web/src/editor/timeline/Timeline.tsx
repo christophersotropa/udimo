@@ -3,6 +3,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -64,6 +65,8 @@ const xOf = (time: number) => LEAD + time * PIXELS_PER_SECOND
 const timeAtX = (x: number) => snapTime((x - LEAD) / PIXELS_PER_SECOND)
 // The track names' column.
 const LABEL_WIDTH = 220
+// Room after the last second on the ruler.
+const END_ROOM = 24
 
 const store = useDocumentStore.getState
 const view = useViewStore.getState
@@ -351,8 +354,26 @@ function Tracks({ animation }: { animation: UiAnimation }) {
     width: number
     height: number
   } | null>(null)
-  // Room for the animation and a couple of seconds more to add to it.
-  const span = Math.max(3, Math.ceil(animationLength(animation)) + 2)
+  // How wide the scrolling area is on screen, kept up to date as the
+  // window or the panels change size (a ResizeObserver tells us).
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [viewWidth, setViewWidth] = useState(0)
+  useLayoutEffect(() => {
+    const area = scrollRef.current
+    if (!area) return
+    const observer = new ResizeObserver(() => setViewWidth(area.clientWidth))
+    observer.observe(area)
+    setViewWidth(area.clientWidth)
+    return () => observer.disconnect()
+  }, [])
+  // Room for the animation and a couple of seconds more to add to it, and
+  // never less than fills the space there is: on a wide screen the ruler
+  // runs to the right edge instead of stopping short.
+  const span = Math.max(
+    3,
+    Math.ceil(animationLength(animation)) + 2,
+    Math.floor((viewWidth - LABEL_WIDTH - END_ROOM) / PIXELS_PER_SECOND),
+  )
   const width = span * PIXELS_PER_SECOND
 
   // A press anywhere in the time area that isn't a keyframe: an empty part
@@ -442,12 +463,12 @@ function Tracks({ animation }: { animation: UiAnimation }) {
   }
 
   return (
-    <div className="relative min-w-0 flex-1 overflow-auto">
+    <div ref={scrollRef} className="relative min-w-0 flex-1 overflow-auto">
       <div
         ref={contentRef}
         onPointerDown={onPointerDown}
-        className="relative min-h-full"
-        style={{ width: LABEL_WIDTH + width + 24 }}
+        className="relative min-h-full min-w-full"
+        style={{ width: LABEL_WIDTH + width + END_ROOM }}
       >
         <div className="sticky top-0 z-20 flex h-6 border-b border-line bg-panel">
           <div

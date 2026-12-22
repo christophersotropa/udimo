@@ -27,6 +27,7 @@ describe('pointersOf', () => {
   const pointer = (userId: string) => ({
     userId,
     at: null,
+    side: 'design' as const,
     device: 'pc',
     selection: [],
   })
