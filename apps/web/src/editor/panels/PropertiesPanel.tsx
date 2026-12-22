@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { assetIdOf } from '../../lib/assets.ts'
 import { formatNumber } from '../../lib/numbers.ts'
@@ -39,6 +39,7 @@ import {
 import { useAuthStore } from '../../store/authStore.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { useRobloxPicture } from '../../store/robloxPictures.ts'
+import { uploadPreview, uploadsAvailable } from '../../store/robloxUpload.ts'
 import { screenOf, useViewStore } from '../../store/viewStore.ts'
 import { MenuItem, MenuSeparator, Popover } from '../ui/Popover.tsx'
 import { chooseImageFile, previewFromFile } from '../previewImage.ts'
@@ -890,10 +891,60 @@ function PreviewRow({
       ) : (
         <Hint>
           {preview
-            ? 'Preview only, not exported. Upload this file to Roblox and paste its ID above.'
+            ? uploadsAvailable
+              ? 'Preview only, not exported.'
+              : 'Preview only, not exported. Upload this file to Roblox and paste its ID above.'
             : 'Pick the file from your computer to see it on the canvas (or drop it on the element).'}
         </Hint>
       )}
+      {preview && uploadsAvailable && <UploadRow id={id} />}
+    </>
+  )
+}
+
+// Sends the preview picture to your Roblox account and fills in the Image
+// box with its new asset ID (build 82, store/robloxUpload.ts). Roblox asks
+// for permission in its own window first. While it runs, the button cancels.
+function UploadRow({ id }: { id: NodeId }) {
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ text: string; warn: boolean } | null>(null)
+  const cancel = useRef<AbortController | null>(null)
+  const upload = async () => {
+    if (busy) {
+      cancel.current?.abort()
+      return
+    }
+    cancel.current = new AbortController()
+    setBusy(true)
+    setNote(null)
+    try {
+      // Called straight from the click, so Roblox's window may open.
+      await uploadPreview(id, cancel.current.signal)
+      setNote({ text: 'Uploaded. Roblox is reviewing it.', warn: false })
+    } catch (error) {
+      setNote({
+        text: error instanceof Error ? error.message : 'The upload failed.',
+        warn: true,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Row label="Roblox">
+        <button
+          type="button"
+          onClick={upload}
+          className="h-6 rounded-sm bg-app px-2 text-xs text-ink ring-1 ring-line hover:ring-hover focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {busy ? 'Uploading… Cancel' : 'Upload preview'}
+        </button>
+      </Row>
+      <Hint warn={note?.warn}>
+        {note?.text ??
+          'Sends this picture to your Roblox account. Roblox reviews it.'}
+      </Hint>
     </>
   )
 }

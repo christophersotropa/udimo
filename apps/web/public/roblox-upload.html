@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Udimo</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #161616;
+        color: #d4d4d4;
+        font:
+          14px system-ui,
+          sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <p>You can close this window.</p>
+    <!--
+      Where Roblox's permission window comes back to (build 82). It passes
+      what Roblox put in the address (?code=...&state=...) to the editor
+      that opened it, then closes. A BroadcastChannel only reaches pages of
+      this same site, so no other site can listen in. The editor checks the
+      answer (cloud/robloxUpload.ts, readCallback).
+    -->
+    <script>
+      const channel = new BroadcastChannel('udimo-roblox-upload')
+      channel.postMessage({ search: location.search })
+      channel.close()
+      // Take the one-time code out of the address (and this window's history).
+      history.replaceState(null, '', location.pathname)
+      window.close()
+    </script>
+  </body>
+</html>

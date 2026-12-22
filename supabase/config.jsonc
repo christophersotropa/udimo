@@ -507,6 +507,12 @@
       "verify_jwt": false,
       "import_map": "./functions/asset-thumbnails/deno.json",
       "entrypoint": "./functions/asset-thumbnails/index.ts"
+    },
+    "roblox-upload-token": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/roblox-upload-token/deno.json",
+      "entrypoint": "./functions/roblox-upload-token/index.ts"
     }
   }
 }
