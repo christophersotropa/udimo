@@ -7,6 +7,7 @@ import { CLOUD_LINK_KEY } from '../store/cloudSync.ts'
 import {
   forgetDeviceDesign,
   readDeviceDesign,
+  storeDeviceDesign,
   unlinkDeviceDesign,
   wouldLoseWork,
 } from './deviceDesign.ts'
@@ -102,6 +103,26 @@ describe('deleting', () => {
       },
     }
   }
+
+  it('storeDeviceDesign makes a design this device’s own', () => {
+    const storage = {
+      ...linkedStorage(),
+      setItem(key: string, value: string) {
+        this.removeItem(key)
+        Object.assign(written, { [key]: value })
+      },
+    }
+    const written: Record<string, string> = {}
+    const read = { getItem: (key: string) => written[key] ?? null }
+    const doc = readDeviceDesign(linkedStorage())!.document
+    storeDeviceDesign(storage, doc)
+    // Kept as the design, and no longer tied to the cloud project.
+    expect(readDeviceDesign(read)).toMatchObject({
+      name: 'ShopGui',
+      projectId: null,
+    })
+    expect(storage.getItem(CLOUD_LINK_KEY)).toBeNull()
+  })
 
   it('forgetDeviceDesign leaves no design behind', () => {
     const storage = linkedStorage()

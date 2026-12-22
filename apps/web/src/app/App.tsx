@@ -10,6 +10,7 @@ import { TopBar } from '../editor/topbar/TopBar.tsx'
 import { PanelDropPreview } from '../editor/panels/PanelDropPreview.tsx'
 import { PanelResizer } from '../editor/panels/PanelResizer.tsx'
 import { lazy, Suspense, useState } from 'react'
+import { ReplaceWarning } from '../editor/panels/ReplaceWarning.tsx'
 import { SmallScreenNotice } from '../editor/SmallScreenNotice.tsx'
 import { useLostReferenceNotice } from '../editor/useLostReferenceNotice.ts'
 import { useWindowSize } from '../editor/useWindowSize.ts'
@@ -128,6 +129,8 @@ function Editor({
       <StatusBar />
       {/* The right-click menu, drawn above everything when it's open. */}
       <ContextMenu />
+      {/* "Replace this design?", before another design takes its place. */}
+      <ReplaceWarning />
     </div>
   )
 }

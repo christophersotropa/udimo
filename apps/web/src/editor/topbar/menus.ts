@@ -1,4 +1,3 @@
-import { TEMPLATES } from '../../app/templates/index.ts'
 import { createEmptyDocument } from '../../model/document.ts'
 import { DEVICES, type DeviceId } from '../../model/screen.ts'
 import { accountsAvailable } from '../../lib/supabase.ts'
@@ -82,20 +81,14 @@ export const MENUS: Menu[] = [
   {
     title: 'File',
     entries: [
-      // The dashboard: your other projects, and new ones.
+      // The dashboard: your other projects, new ones, and the templates.
       { label: 'All projects', run: () => window.location.assign('/projects') },
       'separator',
       {
         label: 'New empty ScreenGui',
-        run: () => startFrom(createEmptyDocument),
+        run: () => void startFrom(createEmptyDocument),
         enabled: notViewing,
       },
-      // One entry per template (app/templates/index.ts).
-      ...TEMPLATES.map((template): MenuEntry => ({
-        label: `New from ${template.name}`,
-        run: () => startFrom(template.make),
-        enabled: notViewing,
-      })),
       'separator',
       {
         label: 'Open project…',

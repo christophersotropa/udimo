@@ -877,13 +877,15 @@ function PreviewRow({
             </IconButton>
           </>
         ) : (
-          <IconButton
-            label="Choose an image"
+          <button
+            type="button"
+            aria-label="Choose an image"
+            title="Choose an image"
             onClick={choose}
-            className="size-6 bg-app ring-1 ring-line hover:ring-hover"
+            className="flex h-6 min-w-0 flex-1 items-center justify-center rounded-sm bg-app text-muted ring-1 ring-line hover:text-ink hover:ring-hover focus-visible:outline-2 focus-visible:outline-accent"
           >
             <ImageIcon size={14} />
-          </IconButton>
+          </button>
         )}
       </Row>
       {error ? (
