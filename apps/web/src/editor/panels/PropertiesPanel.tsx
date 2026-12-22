@@ -58,7 +58,7 @@ import {
   ToggleField,
   UDim2Row,
 } from './fields.tsx'
-import { CloseIcon } from './icons.tsx'
+import { CloseIcon, ImageIcon } from './icons.tsx'
 import { ModifiersSection } from './ModifiersSection.tsx'
 import { StatesSection } from './StatesSection.tsx'
 import { looksOf } from '../../model/states.ts'
@@ -877,13 +877,13 @@ function PreviewRow({
             </IconButton>
           </>
         ) : (
-          <button
-            type="button"
+          <IconButton
+            label="Choose an image"
             onClick={choose}
-            className="h-6 rounded-sm bg-app px-2 text-xs text-ink ring-1 ring-line hover:ring-hover focus-visible:outline-2 focus-visible:outline-accent"
+            className="size-6 bg-app ring-1 ring-line hover:ring-hover"
           >
-            Choose image…
-          </button>
+            <ImageIcon size={14} />
+          </IconButton>
         )}
       </Row>
       {error ? (
