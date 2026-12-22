@@ -29,6 +29,10 @@ So only the lookup needs a server: **a Supabase Edge Function**, like the existi
 4. The canvas shows the picture in place of the image placeholder. A picture previewed from your computer (build 46) still wins, so nothing changes for those. A missing, blocked or errored ID keeps today's placeholder.
 5. Never exported: the `.rbxmx` still only holds `rbxassetid://123`, as today.
 
+## Decal IDs
+
+People often paste a Decal ID instead of an Image ID (Studio quietly swaps one for the other). The thumbnail API works for both: a Decal's thumbnail is its picture. This was tested against real marketplace decals on 2026-12-22, in an earlier version of this build that was replaced. The same tests found that `assetdelivery` answers most decals with `401 Authentication required`, another reason to use thumbnails.
+
 ## Picture size
 
 The thumbnail keeps the picture's shape but not its size: it is scaled to fit the size asked for. A 48-pixel icon comes back 700 pixels wide, and a 420×28 strip stays a strip. That's enough for Stretch, Fit, Crop and Tile, which only need the shape. Slice can't be exact, because SliceCenter is measured in the real picture's pixels, so a Roblox picture with Slice is drawn stretched and the panel says a preview picture shows it exactly.
@@ -52,7 +56,6 @@ Section 3.7, "Use of Roblox APIs", allows apps that use Roblox's APIs ("API Clie
 
 ## Still open
 
-- **Decal IDs.** People often paste a Decal ID, not an Image ID. Studio quietly swaps one for the other. The thumbnail API may show the decal's picture, or return `Error`. Check with a real decal ID in the browser.
 - **Calls from Supabase's servers.** Roblox may treat requests from data centres differently from requests from home connections. Check once the function is deployed.
 - **Stability.** It's a legacy endpoint and could change. If it breaks, the canvas falls back to placeholders, so the editor keeps working.
 
