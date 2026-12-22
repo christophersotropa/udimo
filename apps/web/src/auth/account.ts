@@ -131,13 +131,17 @@ export type RobloxAccess =
  * Roblox features need a Roblox account: signed in with one, or linked to
  * a GitHub or Google account in Account settings. When they can't be used,
  * `reason` says why, in a line the editor shows beside the locked feature.
+ * `what` names what it unlocks, to end that line ("see this image").
  */
-export function robloxAccess(account: Account | null): RobloxAccess {
-  if (!account) return { ok: false, reason: 'Sign in with Roblox to use this.' }
+export function robloxAccess(
+  account: Account | null,
+  what = 'use this',
+): RobloxAccess {
+  if (!account) return { ok: false, reason: `Sign in with Roblox to ${what}.` }
   if (!account.roblox) {
     return {
       ok: false,
-      reason: 'Link a Roblox account in Account settings to use this.',
+      reason: `Link a Roblox account in Account settings to ${what}.`,
     }
   }
   return { ok: true, roblox: account.roblox }

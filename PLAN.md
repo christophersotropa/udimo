@@ -334,7 +334,7 @@ Finishes Phase 1. Each build that adds a class or modifier starts by saving a re
 | 57  | UIPageLayout: a Frame's children become pages, one shown at a time; flip pages on the canvas while editing               | `feat(model): add UIPageLayout`                            |
 | 58  | Flex layouts: UIFlexItem, plus UIListLayout's flex options (HorizontalFlex, VerticalFlex, Wraps, ItemLineAlignment)      | `feat(model): add UIFlexItem and flex list layouts`        |
 
-Showing images by Roblox asset ID is on hold: it needs Roblox's legacy thumbnail API through a server function, and Roblox's Terms of Use need checking first (build 46 research).
+Showing images by Roblox asset ID was on hold here: it needs Roblox's legacy thumbnail API through a server function, and Roblox's Terms of Use needed checking first (build 46 research). Done in build 81, with a linked Roblox account (`docs/images-by-asset-id.md`).
 
 Each of 49–53, 57 and 58 starts with a reference `.rbxmx` saved from Studio (see above). Importing `.rbxmx` (55–56, Phase 2) was moved ahead of 51–54 in November 2026. Build 54 was "More of Roblox's built-in fonts" until late November 2026, when the selection box took its place; the fonts build is saved for later (it starts with a reference `.rbxmx` too). After these: the node graph (Phase 4, below), then AI (Phase 3).
 

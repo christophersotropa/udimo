@@ -23,17 +23,37 @@ So only the lookup needs a server: **a Supabase Edge Function**, like the existi
 
 ## Proposed design
 
-1. `supabase/functions/asset-thumbnails/`: the browser sends up to about 50 numeric IDs. The function checks they are digits only, asks Roblox with no cookie, and returns `{ [id]: { state, url } }`. It only ever calls `thumbnails.roblox.com`, never a URL from the request, so it can't be used to fetch arbitrary sites. That kind of attack is called SSRF.
-2. Only signed-in users can call it, so it isn't an open proxy for anyone on the internet. (Open question below: should it also require a linked Roblox account?)
+1. `supabase/functions/asset-thumbnails/`: the browser sends up to 50 numeric IDs. The function checks they are digits only, asks Roblox with no cookie, and returns each ID's `state` and `imageUrl`. It only ever calls `thumbnails.roblox.com`, never a URL from the request, so it can't be used to fetch arbitrary sites. That kind of attack is called SSRF.
+2. Only signed-in users with a linked Roblox account can call it, so it isn't an open proxy for anyone on the internet.
 3. In the browser, a plain TypeScript module `lib/assetThumbnails.ts` gathers the IDs on the canvas, asks for them in one batch, remembers answers for the session, and asks again for `Pending` ones after a few seconds. It gets unit tests.
 4. The canvas shows the picture in place of the image placeholder. A picture previewed from your computer (build 46) still wins, so nothing changes for those. A missing, blocked or errored ID keeps today's placeholder.
 5. Never exported: the `.rbxmx` still only holds `rbxassetid://123`, as today.
 
-## Open questions
+## Picture size
 
-- **Roblox Terms of Use, "Roblox APIs" section.** Couldn't be read automatically (the help site returns 403). It needs a human read before shipping. This was build 46's blocker.
-- **Linked Roblox account or any sign-in?** The plan (Phase 5 decisions) says Roblox features need a linked Roblox account. The lookup itself needs no Roblox permission, so requiring any sign-in would protect the function just as well and let more people use it.
-- **Decal IDs.** People often paste a Decal ID, not an Image ID. Studio quietly swaps one for the other; the thumbnail API may show the decal's picture or an `Error`. Test with a real decal during the build.
+The thumbnail keeps the picture's shape but not its size: it is scaled to fit the size asked for. A 48-pixel icon comes back 700 pixels wide, and a 420×28 strip stays a strip. That's enough for Stretch, Fit, Crop and Tile, which only need the shape. Slice can't be exact, because SliceCenter is measured in the real picture's pixels, so a Roblox picture with Slice is drawn stretched and the panel says a preview picture shows it exactly.
+
+The raw file is also reachable (`assetdelivery.roblox.com/v2/assetId/{id}`), but that's a second legacy API, so it's left out for now.
+
+## Roblox's Terms (read 2026-12-21, Creator Terms 3.7 and 3.8)
+
+Section 3.7, "Use of Roblox APIs", allows apps that use Roblox's APIs ("API Clients"), on conditions. What they mean here:
+
+- **"Only access an API by the means described in the documentation"**: `GET /v1/assets` is documented with no sign-in, and that's how it's called.
+- **"Refrain from misrepresenting or masking your identity"**: the function sends an honest `User-Agent` that names Udimo. It doesn't pretend to be a browser.
+- **"Not sublicense an API for use by a third party"**: the function is not an open proxy. Only signed-in users with a linked Roblox account can call it, it only returns thumbnails, and it never fetches an address given in the request.
+- **"You do not acquire ownership ... of the content"**: pictures are never copied to Udimo's storage. The canvas loads them straight from Roblox's CDN.
+- Section 3.8 (third-party apps, the Creator Third Party App Policy) already applies, since Udimo is a Roblox OAuth app (build 74). It also forbids collecting data "to gain insights into Roblox's ... business", so the function keeps no log or record of which assets are looked up.
+
+## Decisions
+
+- **A linked Roblox account is required** (owner's choice, 2026-12-21), as the Phase 5 plan says, through `robloxAccess`. The function also checks the linked account on the server, so a tampered browser can't skip the check.
+- **One size, 700×700, PNG.** It's sharp enough for most UI elements, and keeping to one size means one URL per asset.
+
+## Still open
+
+- **Decal IDs.** People often paste a Decal ID, not an Image ID. Studio quietly swaps one for the other. The thumbnail API may show the decal's picture, or return `Error`. Check with a real decal ID in the browser.
+- **Calls from Supabase's servers.** Roblox may treat requests from data centres differently from requests from home connections. Check once the function is deployed.
 - **Stability.** It's a legacy endpoint and could change. If it breaks, the canvas falls back to placeholders, so the editor keeps working.
 
 ## Sources

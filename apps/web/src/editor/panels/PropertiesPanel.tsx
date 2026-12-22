@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { assetIdOf } from '../../lib/assets.ts'
 import { formatNumber } from '../../lib/numbers.ts'
+import { robloxAccess } from '../../auth/account.ts'
 import {
   formatRect,
   formatVector2,
@@ -34,7 +36,9 @@ import {
   deleteSelection,
   duplicateSelection,
 } from '../../store/commands.ts'
+import { useAuthStore } from '../../store/authStore.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { useRobloxPicture } from '../../store/robloxPictures.ts'
 import { screenOf, useViewStore } from '../../store/viewStore.ts'
 import { MenuItem, MenuSeparator, Popover } from '../ui/Popover.tsx'
 import { chooseImageFile, previewFromFile } from '../previewImage.ts'
@@ -638,9 +642,11 @@ function NodeProperties({
               onChange={(Image) => set({ Image })}
             />
           </Row>
-          <Hint>
-            Paste the image’s Roblox asset ID or link: that’s what exports.
-          </Hint>
+          <ImageHint
+            image={p.Image}
+            scaleType={p.ScaleType}
+            hasPreview={node.previewImage !== undefined}
+          />
           <PreviewRow id={id} previewKey={node.previewImage} />
           <Row label="ImageColor3">
             <ColorField
@@ -779,6 +785,49 @@ function NodeProperties({
         </Section>
       )}
     </div>
+  )
+}
+
+// Under the Image box: what to paste there, or, once there's a Roblox ID,
+// why its picture isn't on the canvas (build 81). One line either way.
+function ImageHint({
+  image,
+  scaleType,
+  hasPreview,
+}: {
+  image: string
+  scaleType: Props['ScaleType']
+  hasPreview: boolean
+}) {
+  const assetId = hasPreview ? null : assetIdOf(image)
+  const thumbnail = useRobloxPicture(assetId)
+  // Plain values from the store: a selector that built a new object each
+  // time would look "changed" on every check and re-render forever.
+  const status = useAuthStore((state) => state.status)
+  const account = useAuthStore((state) => state.account)
+  const access =
+    status === 'signedIn' || status === 'signedOut'
+      ? robloxAccess(account, 'see this image')
+      : null // no accounts in this copy, or not known yet
+  if (assetId && access && !access.ok) return <Hint>{access.reason}</Hint>
+  if (assetId) {
+    switch (thumbnail?.state) {
+      case 'missing':
+        return <Hint warn>Roblox has no image with this ID.</Hint>
+      case 'blocked':
+        return <Hint warn>Roblox has hidden this image.</Hint>
+      case 'failed':
+        return <Hint warn>Couldn’t load this image from Roblox.</Hint>
+      case 'ready':
+        if (scaleType === 'Slice') {
+          return (
+            <Hint>Slice shows stretched here; a preview shows it exactly.</Hint>
+          )
+        }
+    }
+  }
+  return (
+    <Hint>Paste the image’s Roblox asset ID or link: that’s what exports.</Hint>
   )
 }
 

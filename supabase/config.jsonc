@@ -501,6 +501,12 @@
       "verify_jwt": false,
       "import_map": "./functions/delete-account/deno.json",
       "entrypoint": "./functions/delete-account/index.ts"
+    },
+    "asset-thumbnails": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/asset-thumbnails/deno.json",
+      "entrypoint": "./functions/asset-thumbnails/index.ts"
     }
   }
 }

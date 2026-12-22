@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { toContentUri } from './assets.ts'
+import { assetIdOf, toContentUri } from './assets.ts'
+
+describe('assetIdOf', () => {
+  it('reads the id from what the Image box can hold', () => {
+    expect(assetIdOf('rbxassetid://16658221428')).toBe('16658221428')
+    expect(assetIdOf('123')).toBe('123')
+    expect(assetIdOf('https://create.roblox.com/store/asset/45/Coin')).toBe(
+      '45',
+    )
+    expect(assetIdOf('http://www.roblox.com/asset/?id=67')).toBe('67')
+  })
+
+  it('is null when no Roblox asset is named', () => {
+    expect(assetIdOf('')).toBeNull()
+    expect(assetIdOf('rbxasset://textures/ui/GuiImagePlaceholder.png')).toBe(
+      null,
+    )
+    expect(assetIdOf('https://evil.com/asset/?id=67')).toBeNull()
+    expect(assetIdOf('rbxassetid://12abc')).toBeNull()
+  })
+})
 
 describe('toContentUri', () => {
   it('turns a bare id into an rbxassetid URI', () => {

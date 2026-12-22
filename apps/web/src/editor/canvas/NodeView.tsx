@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { toContentUri } from '../../lib/assets.ts'
+import { assetIdOf, toContentUri } from '../../lib/assets.ts'
 import { richTextPlain } from '../../lib/richText.ts'
 import { isWhite, tintImage } from '../../lib/tintImage.ts'
 import { color3ToCss } from '../../lib/color.ts'
@@ -30,8 +30,9 @@ import {
   visibleFraction,
 } from '../../model/layout.ts'
 import { resolveModifier } from '../../model/modifiers.ts'
-import type { Color3, NodeId, PreviewImage, UiNode } from '../../model/types.ts'
+import type { Color3, NodeId, UiNode } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { useRobloxPicture } from '../../store/robloxPictures.ts'
 import { useShownNode } from './useShownNode.ts'
 import { screenOf, useViewStore } from '../../store/viewStore.ts'
 import { nodeStyle } from './nodeStyle.ts'
@@ -455,30 +456,61 @@ function useFontsLoaded() {
   }, [])
 }
 
-// What an image element shows. A preview picture from your computer (see
-// UiNode.previewImage) shows as it is. Otherwise: an empty Image shows
-// nothing, like in game, and anything else a placeholder (below).
+// What an image element shows:
+// 1. a preview picture from your computer (UiNode.previewImage), if any;
+// 2. else the real picture for its Roblox image ID, with a linked Roblox
+//    account (build 81, store/robloxPictures.ts);
+// 3. else nothing for an empty Image, like in game, or a placeholder.
 function ImageContent({ node }: { node: UiNode }) {
   const preview = useDocumentStore((state) =>
     node.previewImage ? state.document.images?.[node.previewImage] : undefined,
   )
-  if (!preview) return <ImagePlaceholder node={node} />
-  return <PreviewPicture node={node} preview={preview} />
+  const assetId = assetIdOf(resolveProps(node).Image)
+  const roblox = useRobloxPicture(preview ? null : assetId)
+  if (preview) {
+    return (
+      <Picture
+        node={node}
+        src={preview.dataUrl}
+        imageKey={node.previewImage!}
+        size={preview}
+      />
+    )
+  }
+  if (roblox?.state === 'ready') {
+    return (
+      <Picture node={node} src={roblox.url} imageKey={`roblox:${assetId}`} />
+    )
+  }
+  return <ImagePlaceholder node={node} />
 }
 
-// A preview picture, drawn the way ScaleType says (see imageStyle.ts),
-// tinted by ImageColor3 and faded by ImageTransparency, over the
-// background. The outer box clips it to the element's rounded corners
-// (UICorner), which CSS's 9-slice wouldn't do by itself.
-function PreviewPicture({
+// A picture drawn the way ScaleType says (see imageStyle.ts), tinted by
+// ImageColor3 and faded by ImageTransparency, over the background. The
+// outer box clips it to the element's rounded corners (UICorner), which
+// CSS's 9-slice wouldn't do by itself.
+//
+// `size` is the picture's own size in pixels, which Slice measures
+// SliceCenter against. Roblox's thumbnails don't give it (they're scaled
+// to fit 700x700), so a Roblox picture with Slice is drawn stretched; the
+// Properties panel says a preview picture shows it exactly.
+function Picture({
   node,
-  preview,
+  src,
+  imageKey,
+  size,
 }: {
   node: UiNode
-  preview: PreviewImage
+  src: string
+  imageKey: string
+  size?: { width: number; height: number }
 }) {
-  const p = resolveProps(node)
-  const url = useTintedImage(preview.dataUrl, p.ImageColor3, node.previewImage!)
+  const resolved = resolveProps(node)
+  const p =
+    !size && resolved.ScaleType === 'Slice'
+      ? { ...resolved, ScaleType: 'Stretch' as const }
+      : resolved
+  const url = useTintedImage(src, p.ImageColor3, imageKey)
   return (
     <div
       aria-hidden="true"
@@ -487,7 +519,7 @@ function PreviewPicture({
     >
       <div
         className="absolute inset-0"
-        style={imageLayerStyle(p, url, preview.width, preview.height)}
+        style={imageLayerStyle(p, url, size?.width ?? 0, size?.height ?? 0)}
       />
     </div>
   )
@@ -522,9 +554,9 @@ function useTintedImage(src: string, color: Color3, imageKey: string): string {
 // background (a red button with the placeholder looks white in Studio), so
 // it's drawn the same way, rounded with the element's corners.
 //
-// Other Roblox images can't be shown (the browser can't load them from
-// Roblox's servers), so those get just the grey icon, over the background.
-// Pick a preview picture to see the real thing.
+// Other Roblox images get just the grey icon, over the background, until
+// their real picture arrives (or when it can't: no linked Roblox account,
+// or no such image). A preview picture always shows the real thing.
 function ImagePlaceholder({ node }: { node: UiNode }) {
   const p = resolveProps(node)
   const uri = toContentUri(p.Image)

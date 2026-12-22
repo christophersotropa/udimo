@@ -185,6 +185,13 @@ describe('robloxAccess', () => {
     expect(!access.ok && access.reason).toMatch(/Link a Roblox account/)
   })
 
+  it('names the feature in its reason', () => {
+    expect(robloxAccess(null, 'see this image')).toEqual({
+      ok: false,
+      reason: 'Sign in with Roblox to see this image.',
+    })
+  })
+
   it('allows it with a linked Roblox account', () => {
     const roblox = { userId: '1', username: 'a', displayName: null }
     expect(robloxAccess({ ...base, roblox })).toEqual({ ok: true, roblox })

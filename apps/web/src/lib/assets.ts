@@ -23,3 +23,23 @@ export function toContentUri(input: string): string {
   }
   return text
 }
+
+// The asset's id when the Image box names one on Roblox, or null:
+//   "rbxassetid://123", "123" or a roblox.com asset link -> "123"
+//   "http://www.roblox.com/asset/?id=123" (an older form)  -> "123"
+//   "rbxasset://textures/..." (a file inside Studio)       -> null
+// Ids are kept as text: some are too big for a JavaScript number to hold
+// exactly.
+export function assetIdOf(image: string): string | null {
+  const uri = toContentUri(image)
+  const direct = /^rbxassetid:\/\/(\d+)$/.exec(uri)
+  if (direct) return direct[1]
+  if (URL.canParse(uri)) {
+    const url = new URL(uri)
+    const isRoblox =
+      url.hostname === 'roblox.com' || url.hostname.endsWith('.roblox.com')
+    const id = url.searchParams.get('id')
+    if (isRoblox && id && /^\d+$/.test(id)) return id
+  }
+  return null
+}

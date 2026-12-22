@@ -121,10 +121,11 @@ Never edit a migration that has already been pushed: add a new one that changes 
 Some things need Supabase's secret key, so they can't run in the browser. They run as Edge Functions instead: small programs in `supabase/functions/` that run on Supabase's servers, where the key is provided to them automatically. Nothing secret is in this repo.
 
 - `delete-account` deletes the signed-in user's account (Account settings). It only ever deletes the caller's own account, read from their sign-in token.
+- `asset-thumbnails` looks up the pictures for Roblox image IDs on the canvas (build 81). The browser can't ask Roblox's thumbnail API itself. Only accounts with a linked Roblox account can call it. See `docs/images-by-asset-id.md`.
 
 Deploy after changing a function (and once after cloning, to set it up), from the repo root:
 
-- `npm run functions:deploy` uploads `delete-account` to the linked project. It bundles on Supabase's side (`--use-api`), so Docker isn't needed.
+- `npm run functions:deploy` uploads both functions to the linked project. It bundles on Supabase's side (`--use-api`), so Docker isn't needed.
 
 ## Open questions, checked in later builds
 
