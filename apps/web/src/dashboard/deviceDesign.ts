@@ -1,6 +1,7 @@
 import type { EditorRequest } from '../app/editorRequest.ts'
 import type { UiDocument } from '../model/types.ts'
-import { AUTOSAVE_KEY, loadAutosave } from '../store/autosave.ts'
+import { LOCAL_COMMENTS_KEY } from '../lib/localComments.ts'
+import { AUTOSAVE_KEY, loadAutosave, writeAutosave } from '../store/autosave.ts'
 import { CLOUD_LINK_KEY, readLink } from '../store/cloudSync.ts'
 
 // The design kept in this browser (the editor's autosave), as the dashboard
@@ -70,6 +71,20 @@ export function unlinkDeviceDesign(
   storage: Pick<globalThis.Storage, 'removeItem'>,
 ) {
   storage.removeItem(CLOUD_LINK_KEY)
+}
+
+/**
+ * Makes `document` this browser's design (an imported file, say), so the
+ * editor opens it. It's a new local design: not a cloud project, and the
+ * old design's local comments don't belong to it.
+ */
+export function storeDeviceDesign(
+  storage: Pick<globalThis.Storage, 'setItem' | 'removeItem'>,
+  document: UiDocument,
+) {
+  writeAutosave(storage, document)
+  storage.removeItem(CLOUD_LINK_KEY)
+  storage.removeItem(LOCAL_COMMENTS_KEY)
 }
 
 function countElements(document: UiDocument): number {

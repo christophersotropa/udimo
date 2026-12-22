@@ -46,7 +46,7 @@ export async function openProjectFile(file: File) {
     // Check the file before asking, so you're never asked about a file
     // that then fails to open.
     const doc = parseProject(await file.text())
-    if (confirmReplace()) replaceDocument(doc)
+    if (await confirmReplace()) replaceDocument(doc)
   } catch (error) {
     const reason =
       error instanceof ProjectFileError
@@ -76,9 +76,9 @@ function replaceDocument(doc: UiDocument) {
 }
 
 // Replaces the document with a fresh one (asking first).
-export function startFrom(make: () => UiDocument) {
+export async function startFrom(make: () => UiDocument) {
   if (blockedWhileViewing()) return
-  if (confirmReplace()) replaceDocument(make())
+  if (await confirmReplace()) replaceDocument(make())
 }
 
 // Asks for a project file to open, with the browser's file picker. The
@@ -140,7 +140,7 @@ export async function importRbxmxFile(file: File) {
     )
     pasteFragment(useDocumentStore, fragment)
   } else {
-    if (!confirmReplace()) return
+    if (!(await confirmReplace())) return
     replaceDocument(result.document)
   }
 

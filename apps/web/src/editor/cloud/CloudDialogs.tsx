@@ -102,7 +102,7 @@ function ProjectList({ onClose }: { onClose: () => void }) {
 
   async function open(project: CloudProjectListItem) {
     if (!cloud || busy) return
-    if (project.id !== openId && !confirmReplace()) return
+    if (project.id !== openId && !(await confirmReplace())) return
     setBusy(true)
     try {
       await cloud.open(project.id)

@@ -93,7 +93,7 @@ async function join(token: string) {
       // still leaves you joined: the project is on your dashboard.
       const storage = getBrowserStorage()
       const hasWork = !!storage && loadAutosave(storage) !== null
-      if (hasWork && !confirmReplace()) {
+      if (hasWork && !(await confirmReplace())) {
         useInvite.setState({ invite: null })
         return
       }

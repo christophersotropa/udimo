@@ -5,7 +5,7 @@ import { visualBox } from '../model/layout.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { cloud, useCloud, useCloudDialogs } from '../store/cloud.ts'
 import { useDocumentStore } from '../store/documentStore.ts'
-import { currentView, screenOf, useViewStore } from '../store/viewStore.ts'
+import { screenOf, useViewStore } from '../store/viewStore.ts'
 
 // What autosave is doing, in a few words. 'off' means the browser blocks
 // storage, so nothing is being kept: saying "Saved" then would be a lie.
@@ -17,17 +17,16 @@ const SAVE_NOTES = {
 }
 
 // The bar along the bottom. Left: what's selected, its size and position
-// in pixels. Right: snapping (click to toggle), zoom (click to fit), and
+// in pixels. Right: the timeline and snapping (click to toggle), and
 // whether your work is saved.
 export function StatusBar() {
   const screen = useViewStore(screenOf)
   const snapping = useViewStore((state) => state.snapping)
-  const zoom = useViewStore(useShallow((state) => currentView(state).zoom))
   const status = useViewStore((state) => state.saveStatus)
   const notice = useViewStore((state) => state.notice)
   const design = useViewStore((state) => state.mode === 'design')
   const timelineOpen = useViewStore((state) => state.timeline.open)
-  const { setSnapping, fit } = useViewStore.getState()
+  const { setSnapping } = useViewStore.getState()
   const note = SAVE_NOTES[status]
 
   // Measured as shown: at the timeline's playhead while it's open.
@@ -85,8 +84,7 @@ export function StatusBar() {
             <Divider />
           </>
         )}
-        {/* Snapping and zoom belong to the Design canvas (the graph
-            has its own zoom buttons). */}
+        {/* The timeline and snapping belong to the Design canvas. */}
         {design && (
           <>
             <button
@@ -108,15 +106,6 @@ export function StatusBar() {
               className="hover:text-ink"
             >
               Snap {snapping ? 'on' : 'off'}
-            </button>
-            <Divider />
-            <button
-              type="button"
-              onClick={fit}
-              title="Zoom to fit (⌘0)"
-              className="tabular-nums hover:text-ink"
-            >
-              {Math.round(zoom * 100)}%
             </button>
             <Divider />
           </>

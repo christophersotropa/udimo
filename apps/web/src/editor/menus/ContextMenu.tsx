@@ -25,6 +25,7 @@ import {
   useComments,
 } from '../../store/comments.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { actions, selectionHidden, selectionLocked } from '../actions.ts'
 import {
   type ContextMenuState,
   screenOf,
@@ -157,6 +158,8 @@ function MenuBox({ menu }: { menu: ContextMenuState }) {
   )
 }
 
+const noHover = () => {}
+
 // Up/Down move between a menu's items (Right opens Insert Object, on that
 // item itself). Shared by the main menu and the modifier menu.
 function moveBetweenItems(event: KeyboardEvent) {
@@ -201,6 +204,35 @@ function MainItems({
     close()
   }
 
+  // The Arrange submenu: the same actions as the top bar's Arrange menu,
+  // for the selection (a right-click selects what it lands on). `byKey`
+  // remembers it was opened from the keyboard, so its first item gets
+  // focus; opened by the pointer, focus stays where it was.
+  // `top` is where the Arrange item sits, so the submenu lines up with it;
+  // `up` when there's no room below, so it grows upwards instead.
+  const [arrange, setArrange] = useState<{
+    byKey: boolean
+    top: number
+    up: boolean
+  } | null>(null)
+  const openArrange = (item: HTMLElement, byKey: boolean) =>
+    setArrange({
+      byKey,
+      top: item.offsetTop,
+      up: item.getBoundingClientRect().top + 190 > window.innerHeight,
+    })
+  const arrangeButton = useRef<HTMLButtonElement>(null)
+  const arrangeBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (arrange?.byKey) {
+      arrangeBox.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    }
+  }, [arrange])
+  const closeSubmenus = () => {
+    setInsertOpen(false)
+    setArrange(null)
+  }
+
   return (
     <div className="relative w-52" onKeyDown={moveBetweenItems}>
       <button
@@ -208,7 +240,10 @@ function MainItems({
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={insertOpen}
-        onPointerEnter={() => setInsertOpen(true)}
+        onPointerEnter={() => {
+          setArrange(null)
+          setInsertOpen(true)
+        }}
         onClick={() => setInsertOpen(true)}
         onKeyDown={(event) => {
           if (event.key === 'ArrowRight' || event.key === 'Enter') {
@@ -236,7 +271,7 @@ function MainItems({
       )}
       <hr className="my-1 border-line" />
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.cut}
         disabled={isRoot}
         onClick={run(() => copyToClipboard(store, true))}
@@ -244,7 +279,7 @@ function MainItems({
         Cut
       </Item>
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.copy}
         disabled={isRoot}
         onClick={run(() => copyToClipboard(store))}
@@ -252,7 +287,7 @@ function MainItems({
         Copy
       </Item>
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.pasteInto}
         disabled={!hasClipboard()}
         onClick={run(() => pasteFromClipboard(store, targetId))}
@@ -260,7 +295,7 @@ function MainItems({
         Paste Into
       </Item>
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.duplicate}
         disabled={isRoot}
         onClick={run(() => duplicateSelection(store))}
@@ -269,14 +304,14 @@ function MainItems({
       </Item>
       <hr className="my-1 border-line" />
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.rename}
         onClick={run(() => useViewStore.getState().setRenamingId(targetId))}
       >
         Rename
       </Item>
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.group}
         disabled={!canGroup}
         onClick={run(() => wrapSelectionInFrame(store, screen))}
@@ -284,15 +319,110 @@ function MainItems({
         Group as Frame
       </Item>
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         disabled={doc.nodes[targetId].children.length === 0}
         onClick={run(() => selectChildren(store, targetId))}
       >
         Select Children
       </Item>
+      <button
+        ref={arrangeButton}
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={arrange !== null}
+        disabled={isRoot}
+        onPointerEnter={(event) => {
+          setInsertOpen(false)
+          openArrange(event.currentTarget, false)
+        }}
+        onClick={(event) => openArrange(event.currentTarget, false)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowRight' || event.key === 'Enter') {
+            event.preventDefault()
+            setInsertOpen(false)
+            openArrange(event.currentTarget, true)
+          }
+        }}
+        className={`flex h-6 w-full items-center px-3 text-body focus-visible:outline-none disabled:pointer-events-none disabled:opacity-35 ${
+          arrange
+            ? 'bg-hover text-ink'
+            : 'text-ink hover:bg-hover focus:bg-hover'
+        }`}
+      >
+        <span className="flex-1 text-left">Arrange</span>
+        <ChevronIcon />
+      </button>
+      {arrange && (
+        <div
+          ref={arrangeBox}
+          role="menu"
+          // Beside the Arrange item, lined up with it.
+          style={arrange.up ? { bottom: -4 } : { top: arrange.top - 4 }}
+          className={`absolute w-48 rounded bg-raised py-1 shadow-2xl shadow-black/50 ring-1 ring-line ${
+            submenuLeft ? 'right-full mr-1' : 'left-full ml-1'
+          }`}
+          onKeyDown={(event) => {
+            // Left (or Escape) goes back to the Arrange item.
+            if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              setArrange(null)
+              arrangeButton.current?.focus()
+              return
+            }
+            event.stopPropagation() // Up/Down stay inside this submenu
+            moveBetweenItems(event)
+          }}
+        >
+          <Item
+            onHover={noHover}
+            shortcut="⇧⌘]"
+            onClick={run(() => actions.arrange('front'))}
+          >
+            Bring to Front
+          </Item>
+          <Item
+            onHover={noHover}
+            shortcut="⌘]"
+            onClick={run(() => actions.arrange('forward'))}
+          >
+            Bring Forward
+          </Item>
+          <Item
+            onHover={noHover}
+            shortcut="⌘["
+            onClick={run(() => actions.arrange('backward'))}
+          >
+            Send Backward
+          </Item>
+          <Item
+            onHover={noHover}
+            shortcut="⇧⌘["
+            onClick={run(() => actions.arrange('back'))}
+          >
+            Send to Back
+          </Item>
+          <hr className="my-1 border-line" />
+          <Item
+            onHover={noHover}
+            shortcut="⇧⌘H"
+            onClick={run(actions.toggleHidden)}
+          >
+            {selectionHidden() ? 'Show' : 'Hide'}
+          </Item>
+          <Item
+            onHover={noHover}
+            shortcut="⇧⌘L"
+            onClick={run(actions.toggleLocked)}
+          >
+            {selectionLocked() ? 'Unlock' : 'Lock'}
+          </Item>
+        </div>
+      )}
       {canComment && (
         <Item
-          onHover={() => setInsertOpen(false)}
+          onHover={closeSubmenus}
           onClick={run(() => {
             // The panel comments on the selected element: make it this one.
             store.getState().setSelection([targetId])
@@ -304,7 +434,7 @@ function MainItems({
       )}
       <hr className="my-1 border-line" />
       <Item
-        onHover={() => setInsertOpen(false)}
+        onHover={closeSubmenus}
         shortcut={SHORTCUT_KEYS.delete}
         disabled={isRoot}
         danger

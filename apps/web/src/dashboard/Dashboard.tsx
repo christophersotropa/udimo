@@ -16,10 +16,17 @@ import {
   listProjects,
 } from '../cloud/projects.ts'
 import { removeMember } from '../cloud/members.ts'
-import { ChevronDownIcon, PlusIcon } from '../editor/panels/icons.tsx'
+import {
+  ChevronDownIcon,
+  DownloadIcon,
+  PlusIcon,
+} from '../editor/panels/icons.tsx'
 import { Logo } from '../editor/topbar/Logo.tsx'
 import { Button } from '../editor/ui/Button.tsx'
+import { ReplaceDialog } from '../editor/ui/ReplaceDialog.tsx'
+import { downloadTextFile } from '../lib/download.ts'
 import { supabase } from '../lib/supabase.ts'
+import { serializeProject } from '../model/project.ts'
 import type { UiDocument } from '../model/types.ts'
 import { timeAgo } from '../lib/timeAgo.ts'
 import { useAuthStore } from '../store/authStore.ts'
@@ -30,16 +37,24 @@ import {
   type DeviceDesign,
   forgetDeviceDesign,
   readDeviceDesign,
+  storeDeviceDesign,
   unlinkDeviceDesign,
   wouldLoseWork,
 } from './deviceDesign.ts'
+import {
+  checkImportSize,
+  IMPORT_ACCEPT,
+  ImportError,
+  readImport,
+} from './importFile.ts'
 
-// The dashboard, in two groups of cards. Start new: a blank project and a
-// Templates card that folds the templates out beside it. Recent: the design
-// on this device and, when you're signed in, your cloud projects, the most
-// recently changed first, with the ones other people shared with you among
-// them. Every card is a link into the editor (app/editorRequest.ts);
-// right-clicking a Recent card offers Delete (or Leave, for a shared one).
+// The dashboard, in three groups of cards. Start new: a blank project, an
+// Import card (a project file or a Studio .rbxmx) and a Templates card that
+// folds the templates out beside it. Recent: the design on this device and,
+// when you're signed in, your cloud projects, the most recently changed
+// first. Shared: the projects other people shared with you. Every project
+// card is a link into the editor (app/editorRequest.ts); right-clicking one
+// offers Delete (or Leave, for a shared one).
 
 // Each template's document, built the first time the templates are shown:
 // its card's picture is drawn from it (DesignPreview.tsx).
@@ -109,6 +124,52 @@ export function Dashboard() {
 
   const signedIn = status === 'signedIn'
 
+  // Something that would replace unsaved work on this device, waiting for
+  // the "Replace?" dialog's answer: `go` carries it out.
+  const [replacing, setReplacing] = useState<{ go: () => void } | null>(null)
+
+  // Import: pick a file, check it, make it this device's design and open
+  // the editor on it. Asks first when that would replace unsaved work.
+  function pickImport() {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = IMPORT_ACCEPT
+    input.addEventListener('change', () => {
+      const file = input.files?.[0]
+      if (file) void importFile(file)
+    })
+    input.click()
+  }
+  async function importFile(file: File) {
+    setError(null)
+    try {
+      checkImportSize(file.name, file.size)
+      const imported = readImport(file.name, await file.text())
+      const go = () => {
+        const storage = getBrowserStorage()
+        if (!storage) {
+          setError('Your browser is blocking storage, so it can’t be opened.')
+          return
+        }
+        try {
+          storeDeviceDesign(storage, imported)
+        } catch {
+          setError('That file is too big for this browser’s storage.')
+          return
+        }
+        window.location.assign(editorUrl({ kind: 'device' }))
+      }
+      if (device?.unsaved) setReplacing({ go })
+      else go()
+    } catch (thrown) {
+      setError(
+        thrown instanceof ImportError
+          ? thrown.message
+          : `Couldn’t import ${file.name}.`,
+      )
+    }
+  }
+
   function toggleTemplates() {
     const open = !templatesOpen
     setTemplatesOpen(open)
@@ -155,7 +216,43 @@ export function Dashboard() {
   // projects listed (then that card stands for it).
   const deviceIsListed =
     !!device?.projectId && !!projects?.some((p) => p.id === device.projectId)
-  const hasRecent = (!!device && !deviceIsListed) || !!projects?.length
+  // Yours under Recent; other people's under Shared.
+  const own = projects?.filter((p) => p.ownerId === account?.id) ?? []
+  const shared = projects?.filter((p) => p.ownerId !== account?.id) ?? []
+  const hasRecent = (!!device && !deviceIsListed) || own.length > 0
+  const cloudCard = (project: CloudProjectListItem, isShared: boolean) => {
+    const edited = timeAgo(project.updatedAt)
+    return (
+      <li key={project.id}>
+        <ProjectCard
+          request={{ kind: 'project', id: project.id }}
+          device={device}
+          onReplace={setReplacing}
+          picture={
+            project.thumbnail ? (
+              <img
+                src={project.thumbnail}
+                alt=""
+                className="size-full object-contain"
+              />
+            ) : null
+          }
+          title={project.name}
+          detail={
+            project.id === device?.projectId
+              ? `Open on this device · ${edited}`
+              : `Edited ${edited}`
+          }
+          onContextMenu={menuFor({
+            kind: 'project',
+            id: project.id,
+            name: project.name,
+            shared: isShared,
+          })}
+        />
+      </li>
+    )
+  }
 
   return (
     <div className="min-h-svh">
@@ -205,6 +302,7 @@ export function Dashboard() {
             <ProjectCard
               request={{ kind: 'blank' }}
               device={device}
+              onReplace={setReplacing}
               picture={
                 <span className="flex size-9 items-center justify-center rounded-full bg-raised text-muted ring-1 ring-line group-hover:text-ink">
                   <PlusIcon />
@@ -214,6 +312,27 @@ export function Dashboard() {
               title="Blank project"
               detail={signedIn ? 'Saved to the cloud' : 'An empty ScreenGui'}
             />
+          </li>
+          <li>
+            <button
+              type="button"
+              onClick={pickImport}
+              className={`group ${CARD} w-full text-left outline-1 -outline-offset-1 outline-line outline-dashed hover:outline-muted`}
+            >
+              <span className="flex aspect-video items-center justify-center">
+                <span className="flex size-9 items-center justify-center rounded-full bg-raised text-muted ring-1 ring-line group-hover:text-ink">
+                  <DownloadIcon />
+                </span>
+              </span>
+              <span className="border-t border-line px-3 py-2.5">
+                <span className="block truncate text-body text-ink">
+                  Import
+                </span>
+                <span className="block truncate text-note text-muted">
+                  A project file or a Studio .rbxmx
+                </span>
+              </span>
+            </button>
           </li>
           <li>
             <button
@@ -247,6 +366,7 @@ export function Dashboard() {
                 <ProjectCard
                   request={{ kind: 'template', id: template.id }}
                   device={device}
+                  onReplace={setReplacing}
                   picture={<DesignPreview document={document} />}
                   title={template.name}
                   detail={template.detail}
@@ -264,6 +384,7 @@ export function Dashboard() {
                   <ProjectCard
                     request={{ kind: 'device' }}
                     device={device}
+                    onReplace={setReplacing}
                     picture={
                       device.elements > 0 ? (
                         <DesignPreview document={device.document} />
@@ -281,41 +402,16 @@ export function Dashboard() {
                 </li>
               )}
 
-              {projects?.map((project) => {
-                const shared = project.ownerId !== account?.id
-                const edited = timeAgo(project.updatedAt)
-                return (
-                  <li key={project.id}>
-                    <ProjectCard
-                      request={{ kind: 'project', id: project.id }}
-                      device={device}
-                      picture={
-                        project.thumbnail ? (
-                          <img
-                            src={project.thumbnail}
-                            alt=""
-                            className="size-full object-contain"
-                          />
-                        ) : null
-                      }
-                      title={project.name}
-                      detail={
-                        shared
-                          ? `Shared with you · ${edited}`
-                          : project.id === device?.projectId
-                            ? `Open on this device · ${edited}`
-                            : `Edited ${edited}`
-                      }
-                      onContextMenu={menuFor({
-                        kind: 'project',
-                        id: project.id,
-                        name: project.name,
-                        shared,
-                      })}
-                    />
-                  </li>
-                )
-              })}
+              {own.map((project) => cloudCard(project, false))}
+            </ul>
+          </>
+        )}
+
+        {shared.length > 0 && (
+          <>
+            <h2 className="mt-9 text-body font-semibold text-muted">Shared</h2>
+            <ul className={`mt-3 ${GRID}`}>
+              {shared.map((project) => cloudCard(project, true))}
             </ul>
           </>
         )}
@@ -323,7 +419,7 @@ export function Dashboard() {
         {signedIn && !projects && !error && (
           <p className="mt-4 text-body text-muted">Loading your projects…</p>
         )}
-        {signedIn && projects?.length === 0 && (
+        {signedIn && projects && own.length === 0 && (
           <p className="mt-4 text-body text-muted">
             No cloud projects yet. Start one above.
           </p>
@@ -342,6 +438,22 @@ export function Dashboard() {
           }}
         />
       )}
+      <ReplaceDialog
+        name={replacing && device ? device.name : null}
+        onSaveCopy={() => {
+          if (!device) return
+          downloadTextFile(
+            `${device.name.replace(/[^\w-]/g, '_') || 'ScreenGui'}.udimo.json`,
+            serializeProject(device.document),
+            'application/json',
+          )
+        }}
+        onConfirm={() => {
+          replacing?.go()
+          setReplacing(null)
+        }}
+        onClose={() => setReplacing(null)}
+      />
       <DeleteDialog
         name={deleting?.name ?? null}
         action={deleting && leaving(deleting) ? 'Leave' : 'Delete'}
@@ -364,7 +476,8 @@ const leaving = (target: DeleteTarget) =>
   target.kind === 'project' && target.shared
 
 // One card: a picture (or a stand-in) and two lines, linking to the editor.
-// Before leaving, it asks if that would replace unsaved work on this device.
+// When opening it would replace unsaved work on this device, the click is
+// held back and `onReplace` asks first (the dashboard's "Replace?" dialog).
 function ProjectCard({
   request,
   device,
@@ -372,10 +485,13 @@ function ProjectCard({
   title,
   detail,
   plain = false,
+  onReplace,
   onContextMenu,
 }: {
   request: EditorRequest
   device: DeviceDesign | null
+  /** Asks before replacing unsaved work; `go` opens the card after a yes. */
+  onReplace: (pending: { go: () => void }) => void
   picture: ReactNode
   title: string
   detail: string
@@ -386,12 +502,8 @@ function ProjectCard({
 }) {
   function onClick(event: MouseEvent<HTMLAnchorElement>) {
     if (!wouldLoseWork(device, request)) return
-    const ok = window.confirm(
-      `This replaces “${device?.name}” on this device, which isn’t saved ` +
-        'anywhere else. Use Save project in the editor first to keep it. ' +
-        'Continue?',
-    )
-    if (!ok) event.preventDefault()
+    event.preventDefault()
+    onReplace({ go: () => window.location.assign(editorUrl(request)) })
   }
 
   return (
