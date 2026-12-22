@@ -122,14 +122,22 @@ Some things need Supabase's secret key, so they can't run in the browser. They r
 
 - `delete-account` deletes the signed-in user's account (Account settings). It only ever deletes the caller's own account, read from their sign-in token.
 - `asset-thumbnails` looks up the pictures for Roblox image IDs on the canvas (build 81). The browser can't ask Roblox's thumbnail API itself. Only accounts with a linked Roblox account can call it. See `docs/images-by-asset-id.md`.
+- `roblox-upload-token` gets a 15-minute Roblox token for uploading a picture (build 82). It swaps the one-time code from Roblox's permission window for the token, which needs the Roblox app's secret. It stores nothing. See `docs/upload-images-to-roblox.md`.
+
+Setting up uploads (once):
+
+1. In the Roblox OAuth app (the Udimo one, or a second one if the asset scopes need their own category), add the scopes `asset:read` and `asset:write` beside `openid`.
+2. Add two redirect URLs to that app: `http://localhost:5173/roblox-upload.html` and the live site's `/roblox-upload.html`.
+3. Give the function the app's ID and secret: `npx supabase secrets set ROBLOX_UPLOAD_CLIENT_ID=... ROBLOX_UPLOAD_CLIENT_SECRET=...`. Type the secret in your own terminal; never put it in a file in this repo.
+4. Put the same client ID in `apps/web/.env.local` and in Vercel as `VITE_ROBLOX_UPLOAD_CLIENT_ID`. The client ID is public; the secret is not.
 
 Deploy after changing a function (and once after cloning, to set it up), from the repo root:
 
-- `npm run functions:deploy` uploads both functions to the linked project. It bundles on Supabase's side (`--use-api`), so Docker isn't needed.
+- `npm run functions:deploy` uploads all three functions to the linked project. It bundles on Supabase's side (`--use-api`), so Docker isn't needed.
 
 ## Open questions, checked in later builds
 
 - Does Roblox ever return an email to third-party apps? Assume not. (Build 74)
-- Can sign-in and asset upload share one Roblox app, or are two needed? (Build 82)
+- Can sign-in and asset upload share one Roblox app, or are two needed? Build 82 works either way; the Creator Dashboard's scope list answers it.
 - Does Supabase's manual identity linking work with `custom:roblox`? Build 80 uses it; confirm when testing linking.
 - Terms of service: Roblox requires a URL before publishing. Write it alongside the privacy policy.

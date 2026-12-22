@@ -12,7 +12,7 @@ Everything Udimo does, in full. The [README](../README.md) has the short version
 **Make it do things**
 
 - **Logic without scripting.** A node graph, like Unreal's Blueprints: events (pressed, hovered, text submitted, when the UI starts, when the server says), actions (show, hide, set text or a property, tween, wait, tell the server through a RemoteEvent), branches, comparisons and variables. It compiles to a readable LocalScript, with a live code preview beside the graph.
-- **Real images.** See a picture from your computer on the canvas while you design, or, with a linked Roblox account, the real picture for an image's asset ID.
+- **Real images.** See a picture from your computer on the canvas while you design, or, with a linked Roblox account, the real picture for an image's asset ID. Upload a picture to your Roblox account from the editor, and its new asset ID is filled in.
 - **Hover and press looks.** Give a button a hover and a pressed look in Properties and preview them on the canvas. The export tweens between them.
 - **Keyframe animations.** A timeline under the canvas: a track per property, keyframes with Roblox's easing styles, scrub or play them on the canvas, then play them from the graph. They export as TweenService code.
 
