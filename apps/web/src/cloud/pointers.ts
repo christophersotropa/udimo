@@ -11,10 +11,13 @@ export const POINTER_EVENT = 'pointer'
 export interface PointerNote {
   userId: string
   /**
-   * Where their pointer is, in game pixels on the device screen they're
-   * looking at. null when it isn't over the canvas.
+   * Where their pointer is: on the Design side, in game pixels on the
+   * device screen they're looking at; on the Logic side, in the graph's
+   * own coordinates. null when it isn't over the canvas or the graph.
    */
   at: { x: number; y: number } | null
+  /** Which side of the editor they're on. */
+  side: 'design' | 'logic'
   /** Which device screen they're on (pc, tablet or phone). */
   device: string
   /** The ids of the elements they have selected. */
@@ -33,13 +36,15 @@ const MAX_COORDINATE = 100_000
  */
 export function readPointer(payload: unknown): PointerNote | null {
   if (!isRecord(payload)) return null
-  const { userId, at, device, selection } = payload
+  const { userId, at, side, device, selection } = payload
   if (typeof userId !== 'string' || userId === '') return null
   if (typeof device !== 'string' || device.length > MAX_ID_LENGTH) return null
   if (!Array.isArray(selection)) return null
   return {
     userId,
     at: readPoint(at),
+    // Anything else (a tab on an older version sends none) means Design.
+    side: side === 'logic' ? 'logic' : 'design',
     device,
     selection: selection
       .filter(
@@ -63,6 +68,7 @@ function readPoint(at: unknown): { x: number; y: number } | null {
 export function samePointer(a: PointerNote, b: PointerNote): boolean {
   return (
     a.userId === b.userId &&
+    a.side === b.side &&
     a.device === b.device &&
     a.at?.x === b.at?.x &&
     a.at?.y === b.at?.y &&

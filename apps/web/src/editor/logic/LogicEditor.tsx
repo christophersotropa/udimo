@@ -13,6 +13,7 @@ import {
   SelectionMode,
   useNodesInitialized,
   useReactFlow,
+  useViewport,
   type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -45,6 +46,8 @@ import {
 } from '../../model/graph.ts'
 import type { NodeId, UiDocument } from '../../model/types.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
+import { reportPointer } from '../../store/presence.ts'
+import { RemoteGraphCursors } from '../canvas/RemotePointers.tsx'
 import {
   ELEMENT_DROP_ATTRIBUTE,
   type ElementDrag,
@@ -123,6 +126,16 @@ type MenuState = {
   at: { x: number; y: number }
   after: { id: GraphNodeId; pin: string } | null
   element: NodeId | null
+}
+
+// The other people's pointers over the graph (store/presence.ts). Inside
+// <ReactFlow>, so it can read the graph's pan and zoom and is drawn over
+// the nodes.
+function GraphCursors() {
+  const view = useViewport()
+  // Leaving the Logic side: your pointer is no longer over the graph.
+  useEffect(() => () => reportPointer(null, 'logic'), [])
+  return <RemoteGraphCursors view={view} />
 }
 
 // The open element picker: which graph node it's for, and where it is.
@@ -555,7 +568,15 @@ function LogicCanvas() {
         {...{ [ELEMENT_DROP_ATTRIBUTE]: '' }}
         onPointerMove={(event) => {
           pointer.current = { x: event.clientX, y: event.clientY }
+          // For the other people in the project: where you're pointing,
+          // in the graph's own coordinates (the same for everyone,
+          // however each has panned and zoomed).
+          reportPointer(
+            screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+            'logic',
+          )
         }}
+        onPointerLeave={() => reportPointer(null, 'logic')}
       >
         <PickElementContext value={pickElement}>
           <ReactFlow<FlowNode, Edge>
@@ -645,6 +666,7 @@ function LogicCanvas() {
                 Comment
               </Button>
             </Panel>
+            <GraphCursors />
             {!codePreview && (
               <Panel position="top-right">
                 <Button

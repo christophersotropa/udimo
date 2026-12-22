@@ -19,6 +19,7 @@ import {
 } from '../../store/comments.ts'
 import { useDocumentStore } from '../../store/documentStore.ts'
 import { CheckBoxInput } from '../ui/Checkbox.tsx'
+import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, IconButton } from '../ui/Button.tsx'
 import { CloseIcon } from '../panels/icons.tsx'
 import { Face } from '../topbar/People.tsx'
@@ -191,6 +192,8 @@ function ThreadItem({ thread }: { thread: Thread }) {
 function CommentBody({ comment }: { comment: ProjectComment }) {
   const myId = useAuthStore((state) => state.account?.id)
   const local = useComments((state) => state.local)
+  // The "Delete this comment?" dialog is showing.
+  const [deleting, setDeleting] = useState(false)
   const name =
     comment.authorName ??
     (comment.authorId === NO_ACCOUNT_ID ? 'You' : 'Someone')
@@ -210,16 +213,25 @@ function CommentBody({ comment }: { comment: ProjectComment }) {
           {timeAgo(comment.createdAt)}
         </span>
         {(local || comment.authorId === myId) && (
-          <QuietButton
-            className="ml-auto"
-            onClick={() => {
-              if (window.confirm('Delete this comment?'))
-                void removeComment(comment.id)
-            }}
-          >
+          <QuietButton className="ml-auto" onClick={() => setDeleting(true)}>
             Delete
           </QuietButton>
         )}
+        <ConfirmDialog
+          open={deleting}
+          title="Delete this comment?"
+          note={
+            comment.parentId
+              ? 'This can’t be undone.'
+              : 'Its replies go with it. This can’t be undone.'
+          }
+          action="Delete"
+          onConfirm={() => {
+            setDeleting(false)
+            void removeComment(comment.id)
+          }}
+          onClose={() => setDeleting(false)}
+        />
       </div>
       <p className="mt-1 text-body break-words whitespace-pre-wrap text-ink">
         {comment.body}

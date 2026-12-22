@@ -10,6 +10,7 @@ import {
 const NOTE: PointerNote = {
   userId: 'u1',
   at: { x: 10, y: 20 },
+  side: 'design',
   device: 'pc',
   selection: ['a', 'b'],
 }
@@ -17,6 +18,13 @@ const NOTE: PointerNote = {
 describe('readPointer', () => {
   it('accepts a well-formed note', () => {
     expect(readPointer({ ...NOTE, extra: 'ignored' })).toEqual(NOTE)
+  })
+
+  it('reads which side of the editor they are on', () => {
+    expect(readPointer({ ...NOTE, side: 'logic' })?.side).toBe('logic')
+    // An older tab sends no side: it can only be on Design.
+    expect(readPointer({ ...NOTE, side: undefined })?.side).toBe('design')
+    expect(readPointer({ ...NOTE, side: 'elsewhere' })?.side).toBe('design')
   })
 
   it('accepts a pointer that is off the canvas', () => {
@@ -63,6 +71,7 @@ describe('samePointer', () => {
     expect(samePointer(NOTE, { ...NOTE, at: { x: 11, y: 20 } })).toBe(false)
     expect(samePointer(NOTE, { ...NOTE, at: null })).toBe(false)
     expect(samePointer(NOTE, { ...NOTE, device: 'phone' })).toBe(false)
+    expect(samePointer(NOTE, { ...NOTE, side: 'logic' })).toBe(false)
     expect(samePointer(NOTE, { ...NOTE, selection: ['a'] })).toBe(false)
   })
 })

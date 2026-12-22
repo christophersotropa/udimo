@@ -50,9 +50,11 @@ export const usePresence = create<PresenceState>()(() => ({
  */
 export const POINTER_EVERY_MS = 100
 
-// Where your pointer is on the canvas, in game pixels (null: not over it).
-// Set by the canvas through reportPointer.
-let myPointer: { x: number; y: number } | null = null
+// Where your pointer is (null: not over the canvas or the graph), and
+// which side of the editor that position belongs to: game pixels on the
+// Design canvas, the graph's own coordinates on the Logic side. Set by
+// the canvas and the graph through reportPointer.
+let myPointer: { x: number; y: number; side: PointerNote['side'] } | null = null
 // Sends your pointer and selection if they changed. Does nothing until
 // startPresence has run and a channel is joined.
 let announce: (force?: boolean) => void = () => {}
@@ -69,9 +71,18 @@ export function tellRemoved(userId: string) {
   sendToProject(ACCESS_EVENT, { userId })
 }
 
-/** Called by the canvas as your pointer moves over it, or leaves (null). */
-export function reportPointer(at: { x: number; y: number } | null) {
-  myPointer = at
+/**
+ * Called by the canvas (and the logic graph, with side 'logic') as your
+ * pointer moves over it, or leaves (null). A side only clears its own
+ * pointer: the canvas closing must not wipe the graph's, or the reverse.
+ */
+export function reportPointer(
+  at: { x: number; y: number } | null,
+  side: PointerNote['side'] = 'design',
+) {
+  if (at) myPointer = { ...at, side }
+  else if (myPointer?.side === side) myPointer = null
+  else return
   announce()
 }
 
@@ -150,11 +161,12 @@ export function startPresence() {
     const view = useViewStore.getState()
     const note: PointerNote = {
       userId,
-      // Only on the Design side: the Logic side has no canvas to point at.
+      // Only a position on the side that's showing now.
       at:
-        myPointer && view.mode === 'design'
+        myPointer && myPointer.side === view.mode
           ? { x: Math.round(myPointer.x), y: Math.round(myPointer.y) }
           : null,
+      side: view.mode,
       device: view.device,
       selection: useDocumentStore.getState().selection.slice(0, MAX_SELECTION),
     }

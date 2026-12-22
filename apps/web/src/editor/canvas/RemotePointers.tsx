@@ -10,9 +10,10 @@ import { currentView, screenOf, useViewStore } from '../../store/viewStore.ts'
 // person's colour around what they have selected, and their pointer with
 // their name beside it (store/presence.ts keeps both up to date).
 //
-// Two components, because they're drawn in different places: outlines
+// Separate components, because they're drawn in different places: outlines
 // inside the game screen (in game pixels, zoomed with it), pointers on the
-// canvas area around it (so they stay one size at any zoom).
+// canvas area around it (so they stay one size at any zoom), and pointers
+// over the logic graph for the people on the Logic side.
 
 /** Each person who is here, paired with what they last sent. */
 function usePeoplePointers() {
@@ -100,14 +101,55 @@ export function RemoteCursors() {
   const device = useViewStore((state) => state.device)
   const view = useViewStore(useShallow(currentView))
   return entries.map(({ person, pointer }) => {
-    if (!pointer.at || pointer.device !== device) return null
+    if (!pointer.at || pointer.side !== 'design') return null
+    if (pointer.device !== device) return null
     // Game pixels to canvas-area pixels: zoomed, then moved to where the
     // screen sits.
     const left = view.x + pointer.at.x * view.zoom
     const top = view.y + pointer.at.y * view.zoom
+    return <Cursor key={person.userId} person={person} left={left} top={top} />
+  })
+}
+
+/**
+ * The pointers of the people on the Logic side, for the graph. `view` is
+ * the graph's own pan and zoom (React Flow's viewport): a position in the
+ * graph's coordinates is zoomed, then moved by the pan. Everyone shares
+ * one graph, so there's no device to match.
+ */
+export function RemoteGraphCursors({
+  view,
+}: {
+  view: { x: number; y: number; zoom: number }
+}) {
+  const entries = usePeoplePointers()
+  return entries.map(({ person, pointer }) => {
+    if (!pointer.at || pointer.side !== 'logic') return null
     return (
-      <div
+      <Cursor
         key={person.userId}
+        person={person}
+        left={view.x + pointer.at.x * view.zoom}
+        top={view.y + pointer.at.y * view.zoom}
+      />
+    )
+  })
+}
+
+// One person's pointer: an arrow in their colour with their name beside
+// it, at (left, top) in the pixels of the area it's drawn in.
+function Cursor({
+  person,
+  left,
+  top,
+}: {
+  person: Person
+  left: number
+  top: number
+}) {
+  return (
+    <>
+      <div
         aria-hidden
         className="pointer-events-none absolute top-0 left-0 z-10"
         style={{
@@ -134,6 +176,6 @@ export function RemoteCursors() {
           {person.name}
         </span>
       </div>
-    )
-  })
+    </>
+  )
 }
