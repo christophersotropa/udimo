@@ -62,10 +62,15 @@ Phase 1 (the MVP) is the only phase that has to be great; everything after it is
 
 ### Phase 3 — AI prompt to UI
 
-- Done last. Likely "bring your own API key" (each user pastes their own key), so the site never pays for or stores keys; to be decided then
 - Describe a screen, get an editable layout (not an image)
 - "Edit selection with AI"
 - AI output is validated against the same schema the editor uses
+- Decided for the eighth sprint (Dec 2026):
+  - **Bring your own API key.** Each user pastes their own Claude API key. The browser calls Claude directly, so the site pays for nothing and Udimo's servers never see the key.
+  - **Claude only, to start.** The code that calls it stays in one file, so another provider could be added later.
+  - **No Python service.** It was planned for checking the AI's output with Pydantic, but the editor already checks documents in TypeScript, and a second set of rules would have to be kept in step. Zod does Pydantic's job in the browser.
+  - **The AI answers in its own small format** (`src/ai/design.ts`), not as a document: a flat list where each element names its parent, because Claude's structured outputs can't be recursive. Udimo turns it into a document and runs the project file check on it.
+  - **No invented images.** The AI can place image elements, but never makes up asset IDs.
 
 ### Phase 4 — Interactions, scripts and animation
 
@@ -138,7 +143,7 @@ The MVP needs no server: export runs in the browser, so hosting is free.
 | Lint and format      | Oxlint + Prettier                          | Format on save, catch mistakes early; Oxlint is a much faster ESLint alternative                                                     | 0     |
 | Hosting              | Vercel, free tier                          | Every push to `main` redeploys; PRs get preview links                                                                                | 0     |
 | Studio plugin        | Luau + Rojo                                | Plugin code lives in this repo                                                                                                       | 2     |
-| AI service           | Python, FastAPI, Pydantic                  | Pydantic validates AI output against the schema                                                                                      | 3     |
+| AI                   | Claude API, called from the browser; Zod   | One Zod schema tells Claude what to send back and checks what it sent                                                                | 3     |
 | Accounts and storage | Supabase (Postgres, auth, storage)         | Auth and storage built in                                                                                                            | 5     |
 | Collaboration        | Yjs                                        | Standard CRDT library for live editing                                                                                               | 6     |
 
@@ -238,9 +243,9 @@ udimo/
 │     ├─ store/               # document store, undo/redo
 │     ├─ export/              # rbxmx.ts, luau.ts (+ tests)
 │     ├─ import/              # rbxmx parser (Phase 2)
+│     ├─ ai/                  # AI prompt to UI: format, checks, Claude client (Phase 3)
 │     └─ lib/                 # udim2, color, ids, geometry helpers
 ├─ plugin/                    # Roblox Studio plugin (Phase 2)
-├─ services/ai/               # Python FastAPI service (Phase 3)
 ├─ supabase/migrations/       # database tables and security rules as SQL (Phase 5)
 ├─ docs/                      # this plan, decisions, reference .rbxmx files
 └─ package.json               # npm workspaces root
@@ -260,7 +265,7 @@ udimo/
 - Commits use a GitHub noreply email.
 - Secret scanning, push protection and Dependabot are on.
 - `.env*`, `node_modules/`, `dist/` and `.DS_Store` are git-ignored.
-- No keys in code. Anything shipped to the browser is public, so server keys (AI, Supabase service role) live only on the server or in Vercel environment variables.
+- No keys in code. Anything shipped to the browser is public, so server keys (Supabase service role) live only on the server or in Vercel environment variables. A user's own Claude API key stays in their browser and is only ever sent to Anthropic.
 - A committed key gets revoked and replaced, not just deleted.
 
 ## First sprint
@@ -415,3 +420,15 @@ Phase 6 (see its decisions above). Numbering carries on from 88.
 | 93  | Comments pinned to elements: a comment on the selected element (from the Comments button in the top bar, a pin on the canvas, or Comment in the right-click menu), replies one level deep, resolve and reopen, delete your own. A `project_comments` table only the owner and editors can read; a `comments` note on the live channel makes everyone reload the list. Cloud projects only; never undone or exported. Privacy policy updated                                                                   | `feat(collab): comments`            |
 | 93b | Comments on local projects: the design on this device (no account needed) gets the same comments, pins and panel, as notes to yourself. Kept in this browser beside the design, never in the export; carried over as real comments when the design is first saved to the cloud                                                                                                                                                                                                                                | `feat(comments): local comments`    |
 | 94  | Landing page and dashboard pass: the Teams section lists what shipped (live edits, invite links, comments, version history) and its example shows a comment pin; the dashboard's sign-in line says an account lets you edit together                                                                                                                                                                                                                                                                          | `feat(landing): collaboration pass` |
+
+## Eighth sprint: AI prompt to UI
+
+Phase 3 (see its decisions above). Numbering carries on from 95.
+
+| #   | Build                                                                                                                                                                                                            | Commit                                |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 95  | The AI's design format: a Zod schema Claude can be held to, and `designToDocument`, which checks an answer and turns it into a document. No AI calls yet                                                         | `feat(ai): design format`             |
+| 96  | Claude client: Anthropic's TypeScript library, the prompt, and a place to paste, keep and remove your API key. Readable errors for a wrong key, no credit, a refusal or a cut-off answer. Privacy policy updated | `feat(ai): claude client and api key` |
+| 97  | Generate: describe a screen, watch progress, cancel; the result goes into the design as one undo step                                                                                                            | `feat(ai): generate a screen`         |
+| 98  | Edit selection with AI: send the selected elements and an instruction, and replace them with the answer as one undo step                                                                                         | `feat(ai): edit the selection`        |
+| 99  | Landing page, README and feature list brought in line                                                                                                                                                            | `docs: ai prompt to ui`               |
